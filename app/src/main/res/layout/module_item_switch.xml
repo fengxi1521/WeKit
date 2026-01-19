@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#DE000000"
+            android:textColor="@color/firstTextColor"
             android:textSize="16sp"
             tools:text="Title" />
 
@@ -33,7 +33,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:textColor="#99000000"
+            android:textColor="@color/secondTextColor"
             android:textSize="14sp"
             tools:text="Summary description goes here" />
     </LinearLayout>
