@@ -218,7 +218,7 @@ object AutoLikeMoments : ClickableFeature(),
                             actionDelayMs = (delayInput.toLongOrNull() ?: 0L).coerceIn(0L, MAX_ACTION_DELAY_MS)
                             handledSnsIds.clear()
                             lastAttemptAt.clear()
-                            showToast("配置已保存")
+                            showToast("已保存")
                             if (mode == MODE_ALL_LOADED) {
                                 scanCachedTargetMoments()
                             }
