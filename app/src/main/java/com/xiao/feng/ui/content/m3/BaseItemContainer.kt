@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 InstallerX Revived contributors
+package com.xiao.feng.ui.content.m3
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+
+@Composable
+fun BaseItemContainer(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    // Read the dynamic shape from the SegmentedColumn environment
+    val baseShape = LocalSegmentedItemShape.current
+    val backgroundColor = liquidGlassSurfaceColor()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(baseShape)
+            .background(backgroundColor),
+    ) {
+        content()
+    }
+}

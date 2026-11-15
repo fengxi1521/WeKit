@@ -1,0 +1,215 @@
+package com.xiao.feng.features.api.core
+
+import android.content.Context
+import android.widget.ImageView
+import dev.ujhhgtg.reflekt.reflekt
+import dev.ujhhgtg.reflekt.utils.Modifiers
+import dev.ujhhgtg.reflekt.utils.createInstance
+import com.xiao.feng.R
+import com.xiao.feng.featurepoints.abc.IResolveDex
+import com.xiao.feng.featurepoints.dsl.dexClass
+import com.xiao.feng.featurepoints.dsl.dexMethod
+import com.xiao.feng.features.core.ApiFeature
+import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.utils.WeLogger
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.protobuf.ProtoBuf
+import kotlinx.serialization.protobuf.ProtoNumber
+import java.lang.reflect.Modifier
+
+sealed interface TextStatusResult {
+    data class Ready(val status: TextStatus) : TextStatusResult
+    data object NoStatus : TextStatusResult
+    data class Error(val cause: Throwable) : TextStatusResult
+}
+
+data class TextStatus(
+    val statusId: String,
+    val description: String,
+    val userText: String,
+    val iconId: String,
+    val attachedEmoji: TextStatusEmoji?,
+)
+
+data class TextStatusEmoji(
+    val md5: String?,
+    val url: String?,
+    val thumbUrl: String?,
+    val attachedText: String?,
+)
+
+object WeTextStatusApi : ApiFeature(), IResolveDex {
+
+    override val technicalId = "微信状态服务"
+    override val nameRes = R.string.feature_we_text_status_api_name
+    override val categoryIds = listOf(FeatureCategoryIds.API)
+    override val descriptionRes = R.string.feature_we_text_status_api_description
+
+    private const val TAG = "WeTextStatusApi"
+
+    private val classTextStatusService by dexClass()
+    private val classTextStatusRecord by dexClass()
+    private val methodTextStatusStorageAccessor by dexMethod()
+    private val methodLatestStatusByUsername by dexMethod()
+    private val methodTextStatusTopicInfo by dexMethod()
+    private val methodSetTextStatusIcon by dexMethod()
+    private val methodTextStatusIconHelperAccessor by dexMethod()
+    private val methodTextStatusDescription by dexMethod()
+    private val methodCurrentStatusActions by dexMethod()
+
+    private val serviceInstance by lazy {
+        val serviceClass = classTextStatusService.clazz
+        serviceClass.reflekt().firstField {
+            type = serviceClass
+            modifiers(Modifiers.STATIC)
+        }.getStatic()!!
+    }
+
+    private val textStatusIconHelper by lazy {
+        methodTextStatusIconHelperAccessor.method.invoke(null)!!
+    }
+
+
+    fun read(wxId: String): TextStatusResult = runCatching {
+        val current = readCurrentStatus(wxId) ?: return TextStatusResult.NoStatus
+        val topicInfo = methodTextStatusTopicInfo.method.invoke(
+            null,
+            current.hostObject,
+            false,
+            1,
+            null,
+        )!!
+        TextStatusResult.Ready(
+            TextStatus(
+                statusId = current.statusId,
+                description = methodTextStatusDescription.method.invoke(
+                    textStatusIconHelper,
+                    topicInfo,
+                ) as String,
+                userText = (current.record.reflekt().getField("field_Description", true) as String?).orEmpty(),
+                iconId = (current.record.reflekt().getField("field_IconID", true) as String?).orEmpty(),
+                attachedEmoji = parseEmojiInfo(
+                    current.record.reflekt().getField("field_EmojiInfo", true) as ByteArray?,
+                ),
+            ),
+        ).enrichEmojiUrls()
+    }.getOrElse { throwable ->
+        WeLogger.e(TAG, "failed to read current TextStatus", throwable)
+        TextStatusResult.Error(throwable)
+    }
+
+    fun openCurrentStatusActions(context: Context, wxId: String): Boolean = runCatching {
+        val current = readCurrentStatus(wxId) ?: return false
+        val actionMethod = methodCurrentStatusActions.method
+        val showParam = actionMethod.declaringClass.declaredConstructors
+            .single().parameterTypes.single().createInstance()
+        val logic = actionMethod.declaringClass.createInstance(showParam)
+        logic.reflekt().firstField {
+            type = Context::class
+        }.set(context)
+        logic.reflekt().firstField {
+            type = actionMethod.parameterTypes[1]
+        }.set(current.hostObject)
+        actionMethod.invoke(logic, context, current.hostObject)
+        true
+    }.getOrElse { throwable ->
+        WeLogger.e(TAG, "failed to open current TextStatus actions", throwable)
+        false
+    }
+
+    fun renderIcon(imageView: ImageView, iconId: String) {
+        methodSetTextStatusIcon.method.invoke(
+            null,
+            textStatusIconHelper,
+            imageView,
+            iconId,
+            null,
+            null,
+            null,
+            false,
+            false,
+            124,
+            null,
+        )
+    }
+
+    private fun readCurrentStatus(wxId: String): CurrentStatus? {
+        val storage = methodTextStatusStorageAccessor.method.invoke(serviceInstance)!!
+        val hostObject = methodLatestStatusByUsername.method.invoke(storage, wxId) ?: return null
+        val record = unwrapStatusRecord(hostObject)
+        val statusId = record.reflekt().getField("field_StatusID", true) as String?
+        val expireTime = (record.reflekt().getField("field_ExpireTime", true) as Number).toLong()
+        if (statusId.isNullOrBlank() || expireTime <= System.currentTimeMillis() / 1_000L) {
+            return null
+        }
+        return CurrentStatus(hostObject, record, statusId)
+    }
+
+    private fun unwrapStatusRecord(value: Any): Any {
+        val recordClass = classTextStatusRecord.clazz
+        if (recordClass.isInstance(value)) return value
+        return value.reflekt().fields { superclass = true }
+            .first { recordClass.isAssignableFrom(it.type) }
+            .get()!!
+    }
+
+    private fun TextStatusResult.Ready.enrichEmojiUrls(): TextStatusResult.Ready {
+        val emoji = status.attachedEmoji ?: return this
+        val md5 = emoji.md5 ?: return this
+        if (!emoji.url.isNullOrBlank() || !emoji.thumbUrl.isNullOrBlank()) return this
+
+        val enrichedEmoji = runCatching {
+            WeServiceApi.getEmojiInfoByMd5(md5).reflekt().let { info ->
+                emoji.copy(
+                    url = (info.getField("field_cdnUrl", true) as String?)?.ifBlank { null },
+                    thumbUrl = (info.getField("field_thumbUrl", true) as String?)?.ifBlank { null },
+                )
+            }
+        }.onFailure {
+            WeLogger.w(TAG, "failed to resolve TextStatus emoji URL for $md5", it)
+        }.getOrNull() ?: return this
+
+        return TextStatusResult.Ready(status.copy(attachedEmoji = enrichedEmoji))
+    }
+
+    private data class CurrentStatus(
+        val hostObject: Any,
+        val record: Any,
+        val statusId: String,
+    )
+}
+
+@Serializable
+@OptIn(ExperimentalSerializationApi::class)
+private data class TextStatusEmojiProto(
+    @ProtoNumber(1) val md5: String = "",
+    @ProtoNumber(2) val url: String = "",
+    @ProtoNumber(3) val thumbUrl: String = "",
+    @ProtoNumber(11) val attachedText: String = "",
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+private fun parseEmojiInfo(bytes: ByteArray?): TextStatusEmoji? {
+    val payload = bytes ?: return null
+    if (payload.isEmpty()) return null
+    return runCatching {
+        ProtoBuf.decodeFromByteArray<TextStatusEmojiProto>(payload)
+    }.onFailure {
+        WeLogger.w("WeTextStatusApi", "failed to decode TextStatus EmojiInfo", it)
+    }.getOrNull()?.let { proto ->
+        if (proto.md5.isBlank() && proto.url.isBlank() &&
+            proto.thumbUrl.isBlank() && proto.attachedText.isBlank()
+        ) {
+            null
+        } else {
+            TextStatusEmoji(
+                md5 = proto.md5.ifBlank { null },
+                url = proto.url.ifBlank { null },
+                thumbUrl = proto.thumbUrl.ifBlank { null },
+                attachedText = proto.attachedText.ifBlank { null },
+            )
+        }
+    }
+}

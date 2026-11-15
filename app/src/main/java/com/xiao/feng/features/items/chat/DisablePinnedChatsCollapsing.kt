@@ -1,0 +1,71 @@
+package com.xiao.feng.features.items.chat
+
+import com.xiao.feng.R
+import com.xiao.feng.featurepoints.abc.IResolveDex
+import com.xiao.feng.featurepoints.dsl.dexMethod
+import com.xiao.feng.features.api.core.WeConversationApi
+import com.xiao.feng.features.api.core.WeDatabaseApi
+import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.features.core.SwitchFeature
+import com.xiao.feng.utils.reflection.bool
+import com.xiao.feng.utils.reflection.int
+import java.util.concurrent.atomic.AtomicBoolean
+
+object DisablePinnedChatsCollapsing : SwitchFeature(), IResolveDex {
+
+    private const val FOLD_CONVERSATION_USERNAME = "message_fold"
+
+    private val staleFoldConversationCleaned = AtomicBoolean()
+
+    override val technicalId = "禁用置顶聊天折叠"
+    override val nameRes = R.string.feature_disable_pinned_chats_collapsing_name
+    override val categoryIds = listOf(FeatureCategoryIds.CHAT)
+    override val descriptionRes = R.string.feature_disable_pinned_chats_collapsing_description
+
+    private val methodAddCollapseChatItem by dexMethod()
+    private val methodIfShouldAddCollapseChatItem by dexMethod()
+
+    private val methodRecyclerShouldShowFoldItem by dexMethod()
+
+    override fun onEnable() {
+        staleFoldConversationCleaned.set(false)
+
+        methodAddCollapseChatItem.hookBefore {
+            result = null
+        }
+
+        methodIfShouldAddCollapseChatItem.hookBefore {
+            if (staleFoldConversationCleaned.get()) result = false
+        }
+
+        methodIfShouldAddCollapseChatItem.hookAfter {
+            cleanupStaleFoldConversationOnce()
+            result = false
+        }
+
+        if (!methodRecyclerShouldShowFoldItem.isPlaceholder) {
+            methodRecyclerShouldShowFoldItem.hookBefore {
+                cleanupStaleFoldConversationOnce()
+                result = false
+            }
+            methodRecyclerShouldShowFoldItem.hookAfter {
+                cleanupStaleFoldConversationOnce()
+                result = false
+            }
+        }
+
+        cleanupStaleFoldConversationOnce()
+    }
+
+    private fun cleanupStaleFoldConversationOnce() {
+        if (staleFoldConversationCleaned.get() || !WeDatabaseApi.isReady) return
+        if (!staleFoldConversationCleaned.compareAndSet(false, true)) return
+
+        val deletedRows = WeDatabaseApi.delete(
+            table = "rconversation",
+            conditions = "username=?",
+            args = arrayOf(FOLD_CONVERSATION_USERNAME),
+        )
+        if (deletedRows > 0) WeConversationApi.reloadConversations()
+    }
+}
