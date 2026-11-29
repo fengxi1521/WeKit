@@ -283,9 +283,15 @@ object AutoCommentAi {
                 val nativeMedia = nativeMediaList?.getOrNull(index)
                 if (nativeMedia != null) {
                     origin = "host"
-                    bytes = WeMomentsApi
-                        .ensureImageCached(media, nativeMedia, HOST_FETCH_TIMEOUT_MS)
-                        ?.let(::readCachedBytes)
+                    // 宿主图片缓存类在部分进程里可能初始化失败 (NoClassDefFoundError),
+                    // 图片拿不到就退化成只用文字, 不能让整条朋友圈评论直接失败。
+                    bytes = runCatching {
+                        WeMomentsApi.ensureImageCached(media, nativeMedia, HOST_FETCH_TIMEOUT_MS)
+                            ?.let(::readCachedBytes)
+                    }.onFailure {
+                        diag += "第 ${index + 1} 张：微信缓存读取异常（${it.javaClass.simpleName}）"
+                        WeLogger.w(TAG, "image $index: host image cache failed", it)
+                    }.getOrNull()
                 }
             }
             if (bytes == null) {

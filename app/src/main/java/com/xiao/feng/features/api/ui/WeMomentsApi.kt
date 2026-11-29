@@ -1858,7 +1858,9 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
                 val thumbPath = resolveThumbImagePath(media, nativeMedia)
                 if (thumbPath != null && vfsFileExists(thumbPath)) thumbPath else null
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // 这里也可能抛 NoClassDefFoundError/ExceptionInInitializerError: 宿主图片缓存类
+            // 在某些进程里初始化时拿不到 Application Context, 不能让它中断朋友圈处理。
             WeLogger.e(TAG, "failed to get cached image path", e)
             null
         }
@@ -1891,7 +1893,9 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         timeoutMs: Long = 60_000,
         intervalMs: Long = 500
     ): String? {
-        val bigPath = resolveBigImagePath(media, nativeMedia)
+        val bigPath = runCatching { resolveBigImagePath(media, nativeMedia) }
+            .onFailure { WeLogger.w(TAG, "ensureImageCached: failed to resolve big path", it) }
+            .getOrNull()
         val thumbPathInit = runCatching { resolveThumbImagePath(media, nativeMedia) }.getOrNull()
         WeLogger.i(
             TAG, "ensureImageCached: protoId=${media.id}, " +
@@ -1928,7 +1932,9 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             WeLogger.w(TAG, "timed out waiting for big image after ${timeoutMs}ms: $bigPath (vfsSize=${vfsFileSize(bigPath)})")
         }
         // 超时: 尽量退回可用的缩略图, 避免完全空白
-        val thumbPath = resolveThumbImagePath(media, nativeMedia)
+        val thumbPath = runCatching { resolveThumbImagePath(media, nativeMedia) }
+            .onFailure { WeLogger.w(TAG, "ensureImageCached: failed to resolve thumb path", it) }
+            .getOrNull()
         return when {
             imageFileUsable(bigPath) -> bigPath
             imageFileUsable(thumbPath) -> {
