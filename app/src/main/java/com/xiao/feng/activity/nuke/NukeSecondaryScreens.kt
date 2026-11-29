@@ -530,6 +530,17 @@ private fun NukeAboutPage(
                 }
             }
         }
+        item(key = "update") {
+            NukeSettingGroup(title = stringResource(R.string.settings_section_update)) {
+                NukePreferenceRow(
+                    title = stringResource(R.string.nuke_update_title),
+                    description = stringResource(R.string.nuke_update_check_summary),
+                    leading = { NukeVectorCategoryIcon(MaterialSymbols.Outlined.Update) },
+                    trailing = { NukeCountAndChevron(text = null) },
+                    onClick = { onOpenDestination(NukeDestination.Update, Offset.Zero) },
+                )
+            }
+        }
     }
 }
 

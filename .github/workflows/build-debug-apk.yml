@@ -79,6 +79,28 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./x build --release --protect false
 
+      - name: Generate update manifests
+        run: |
+          set -e
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          test -x "$AAPT2"
+
+          write_manifest() {
+            apk="$1"
+            out="$2"
+            badging=$("$AAPT2" dump badging "$apk")
+            code=$(printf '%s\n' "$badging" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+            name=$(printf '%s\n' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+            printf '{"versionCode":%s,"versionName":"%s"}\n' "$code" "$name" > "$out"
+            echo "$out: $(cat "$out")"
+          }
+
+          mkdir -p dist/debug dist/release
+          cp app/build/outputs/apk/standard/debug/*.apk dist/debug/
+          cp app/build/outputs/apk/standard/release/*.apk dist/release/
+          write_manifest "$(ls dist/debug/*.apk | head -1)" dist/debug/update.json
+          write_manifest "$(ls dist/release/*.apk | head -1)" dist/release/update.json
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
@@ -102,7 +124,7 @@ jobs:
             --title "Debug build ${COMMIT_SHA:0:8}" \
             --prerelease \
             --notes "Fork debug build of ${COMMIT_SHA}." \
-            app/build/outputs/apk/standard/debug/*.apk
+            dist/debug/*
 
       - name: Publish optimized release
         continue-on-error: true
@@ -115,4 +137,4 @@ jobs:
             --title "Optimized build ${COMMIT_SHA:0:8}" \
             --prerelease \
             --notes "R8-optimized build of ${COMMIT_SHA}." \
-            app/build/outputs/apk/standard/release/*.apk
+            dist/release/*

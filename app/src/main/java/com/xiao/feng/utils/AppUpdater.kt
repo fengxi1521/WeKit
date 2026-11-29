@@ -50,17 +50,21 @@ sealed interface UpdateResult {
 
 // ─── ABI → APK mapping ───────────────────────────────────────────────────────
 
-private const val BASE_URL =
-    "https://github.com/XiaoFeng/XiaoFeng/releases/download/CI"
+// CI publishes these releases from the ci-build branch; keep both the channel and
+// the APK name in sync with .github/workflows/build-debug-apk.yml.
+private const val REPO = "fengxi1521/WeKit"
+private val CHANNEL = if (BuildConfig.DEBUG) "debug-build" else "release-build"
+private val BUILD_TYPE_SLUG = if (BuildConfig.DEBUG) "debug" else "release"
+private val BASE_URL = "https://github.com/$REPO/releases/download/$CHANNEL"
 
-// APKs are published per entry-point flavor: app-<flavor>-release.apk.
+// APKs are published per entry-point flavor: app-<flavor>-<buildType>.apk.
 // Stay on the same flavor the installed build was compiled for.
 private val FLAVOR = BuildConfig.FLAVOR_SLUG
 
 private val ABI_APK_MAP = mapOf(
-    "arm64-v8a" to "$BASE_URL/app-$FLAVOR-release.apk",
+    "arm64-v8a" to "$BASE_URL/app-$FLAVOR-$BUILD_TYPE_SLUG.apk",
 )
-private const val UPDATE_JSON_URL = "$BASE_URL/update.json"
+private val UPDATE_JSON_URL = "$BASE_URL/update.json"
 private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 private const val ZIP_MIME_TYPE = "application/zip"
 
@@ -72,10 +76,6 @@ private fun apkUrlForDevice(): String {
     }
     error("Unsupported Android ABI: ${supportedAbis.joinToString()}")
 }
-
-/** Matches the release name emitted by the Zygisk packager. */
-private fun zygiskModuleFileName(info: UpdateInfo): String =
-    "XiaoFeng-${info.versionCode}-${info.versionName}-release.zip"
 
 // ─── AppUpdater ───────────────────────────────────────────────────────────────
 
@@ -143,8 +143,9 @@ object AppUpdater {
         val downloadUrl: String
         val mimeType: String
         if (isZygisk) {
-            fileName = zygiskModuleFileName(info)
-            downloadUrl = "$BASE_URL/$fileName"
+            // CI only publishes the dual-format APK; root managers accept it renamed to .zip.
+            fileName = "xfeng-${info.versionName}.zip"
+            downloadUrl = apkUrlForDevice()
             mimeType = ZIP_MIME_TYPE
         } else {
             fileName = "xfeng-${info.versionName}.apk"
