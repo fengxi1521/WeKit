@@ -73,8 +73,10 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_INTERVAL_SECONDS = "auto_repeat_interval_seconds"
 
     private const val SEND_DELAY_MILLIS = 500L
-    private const val DICE_COOLDOWN_MILLIS = 3_000L
     private const val MAX_SEEN_KEYS = 256
+
+    /** 骰子消息没有文本内容, 用这个内部标记参与连续计数。 */
+    private const val DICE_TOKEN = "\u0000dice"
 
     /** 生效会话; 为空表示所有聊天。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
@@ -92,10 +94,9 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     )
 
     private class ConversationState(
-        var lastText: String = "",
+        var lastToken: String = "",
         var count: Int = 0,
         var lastSentAt: Long = 0L,
-        var lastDiceSentAt: Long = 0L,
     )
 
     private val lock = Any()
@@ -129,13 +130,15 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (talker in mutedGroups) return
 
         val rawContent = values.getAsString("content") ?: return
-        if (type == MessageType.STICKER.code) {
-            repeatDice(talker, rawContent)
-            return
+        val token = if (type == MessageType.STICKER.code) {
+            val md5 = XmlUtils.extractXmlAttr(rawContent, "md5")
+                .ifEmpty { XmlUtils.extractXmlTag(rawContent, "md5") }
+            if (!md5.equals(EmojiGameControl.MD5_DICE, ignoreCase = true)) return
+            DICE_TOKEN
+        } else {
+            (if (talker.isGroupChatWxId) rawContent.stripWxId() else rawContent).trim()
         }
-
-        val text = (if (talker.isGroupChatWxId) rawContent.stripWxId() else rawContent).trim()
-        if (text.isEmpty()) return
+        if (token.isEmpty()) return
 
         val threshold = repeatThreshold.coerceIn(AUTO_REPEAT_MIN_THRESHOLD, AUTO_REPEAT_MAX_THRESHOLD)
         val cooldownMillis =
@@ -145,20 +148,23 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             // 宿主可能重复插入同一行, 先按消息标识去重, 避免把一条消息算成两条。
             // 不能只用 createTime/msgSvrId: 收到的新消息在插入阶段可能还没有这两个字段,
             // 那样同一个会话里所有消息会得到相同的 key, 只有第一条能计数, 永远触发不了复读。
-            val dedupKey = "$talker|$text|${values.get("createTime")}|${values.get("msgSvrId")}"
-            if (!seenKeys.add(dedupKey)) return@synchronized false
-            if (seenKeys.size > MAX_SEEN_KEYS) {
-                seenKeys.iterator().run {
-                    next()
-                    remove()
+            // 骰子的内容固定, 用同样方式去重会把连续骰子全当成同一条, 所以骰子不做去重。
+            if (token != DICE_TOKEN) {
+                val dedupKey = "$talker|$token|${values.get("createTime")}|${values.get("msgSvrId")}"
+                if (!seenKeys.add(dedupKey)) return@synchronized false
+                if (seenKeys.size > MAX_SEEN_KEYS) {
+                    seenKeys.iterator().run {
+                        next()
+                        remove()
+                    }
                 }
             }
 
             val state = states.getOrPut(talker) { ConversationState() }
-            if (text == state.lastText) {
+            if (token == state.lastToken) {
                 state.count++
             } else {
-                state.lastText = text
+                state.lastToken = token
                 state.count = 1
             }
 
@@ -174,38 +180,13 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
         scope.launch {
             delay(SEND_DELAY_MILLIS)
-            val sent = runCatching { WeMessageApi.sendText(talker, text) }.getOrDefault(false)
-            WeLogger.i(TAG, "auto repeat: talker=$talker threshold=$threshold sent=$sent")
-        }
-    }
-
-    /**
-     * 对方发骰子时回一个骰子; 点数由微信随机生成, 这里只负责发出动作。
-     * 用固定短冷却, 避免群里多人同时发骰子时连续刷屏。
-     */
-    private fun repeatDice(talker: String, rawContent: String) {
-        val md5 = XmlUtils.extractXmlAttr(rawContent, "md5")
-            .ifEmpty { XmlUtils.extractXmlTag(rawContent, "md5") }
-        if (!md5.equals(EmojiGameControl.MD5_DICE, ignoreCase = true)) return
-
-        val now = System.currentTimeMillis()
-        val shouldSend = synchronized(lock) {
-            val state = states.getOrPut(talker) { ConversationState() }
-            if (now - state.lastDiceSentAt < DICE_COOLDOWN_MILLIS) {
-                false
+            val sent = if (token == DICE_TOKEN) {
+                runCatching { WeMessageApi.sendEmojiByMd5(talker, EmojiGameControl.MD5_DICE) }
+                    .getOrDefault(false)
             } else {
-                state.lastDiceSentAt = now
-                true
+                runCatching { WeMessageApi.sendText(talker, token) }.getOrDefault(false)
             }
-        }
-        if (!shouldSend) return
-
-        scope.launch {
-            delay(SEND_DELAY_MILLIS)
-            val sent = runCatching {
-                WeMessageApi.sendEmojiByMd5(talker, EmojiGameControl.MD5_DICE)
-            }.getOrDefault(false)
-            WeLogger.i(TAG, "auto repeat dice: talker=$talker sent=$sent")
+            WeLogger.i(TAG, "auto repeat: talker=$talker threshold=$threshold dice=${token == DICE_TOKEN} sent=$sent")
         }
     }
 
