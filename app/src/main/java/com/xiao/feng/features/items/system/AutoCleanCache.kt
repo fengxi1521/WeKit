@@ -49,9 +49,8 @@ object AutoCleanCache : ClickableFeature() {
         paths.add(dataDir / "MicroMsg" / "appbrand")
         paths.add(dataDir / "cache" / "liteapp")
         paths.add(dataDir / "files" / "liteapp")
-        paths.add(dataDir / "tinker")
-        paths.add(dataDir / "tinker_server")
-        paths.add(dataDir / "tinker_temp")
+        // 不要删 tinker*: 微信正在运行时其热更新 native 库仍从该目录懒加载, 运行期删除会让
+        // dlopen 失败并留下 pending exception, 触发 ART 的 AssertNoPendingExceptionForNewException 闪退。
         paths.add(storageDataDir / "cache")
         paths.add(storageDataDir / "files" / "xlog")
         paths.add(storageDataDir / "files" / "onelog")
