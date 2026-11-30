@@ -43,7 +43,8 @@ import kotlinx.coroutines.withContext
  *
  * `PatMsgExtension.insertPatMsg` 是宿主拍一拍消息的唯一写入点: 第一条拍一拍会插入新消息,
  * 接连的拍一拍则被合并进已有消息。合并分支返回的 msgId 是 0, 不能拿返回值判断"是否真的收到
- * 了一次拍", 否则只有第一次会回拍。这里改为每次写入都回拍, 仅对隐藏联系人主动跳过。
+ * 了一次拍"。同一次拍一拍还可能被宿主重复写入 (同步重放/合并重建), 这些调用的 svrId 相同,
+ * 因此按 svrId 去重: 一次拍只回一次, 不同的拍各回一次。
  *
  * 只对「别人拍我」回拍: 自己发出的拍一拍不会再触发, 天然避免死循环。
  */
@@ -58,6 +59,12 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
     private const val KEY_TARGETS = "auto_pat_back_targets"
 
     private const val REPLY_DELAY_MILLIS = 800L
+
+    /** 同一次拍一拍的重复写入会在这段时间内被忽略。 */
+    private const val HANDLED_TTL_MILLIS = 10 * 60 * 1000L
+
+    /** (talker|fromUser|svrId) → 首次处理时间。 */
+    private val handledPatIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** `PatMsgExtension.insertPatMsg(talker, fromUser, pattedUser, ...)`: 拍一拍消息的唯一写入器。 */
     private val methodPatMsgInsert by dexMethod()
@@ -78,14 +85,19 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
             val talker = args[0] as String
             val fromUser = args[1] as String
             val pattedUser = args[2] as String
-            WeLogger.d(TAG, "pat insert: talker=$talker from=$fromUser patted=$pattedUser")
+            val svrId = args[5] as? Long ?: 0L
+            WeLogger.d(TAG, "pat insert: talker=$talker from=$fromUser patted=$pattedUser svrId=$svrId")
 
             // 只有「别人拍我」才回拍; 自己发出的拍一拍不处理。
-            if (pattedUser != WeApi.selfWxId || fromUser == WeApi.selfWxId) return@hookAfter
+            val self = WeApi.selfWxId
+            if (self.isEmpty() || pattedUser != self || fromUser == self) return@hookAfter
             if (targets.isNotEmpty() && talker !in targets) return@hookAfter
 
             // 被隐藏联系人拦截时宿主不会真的写入消息, 这时不回拍。
             if (HideContacts.isEnabled && HideContacts.isHiddenNow(fromUser)) return@hookAfter
+
+            // 同一次拍可能被宿主写入多次; svrId 相同就只回一次。
+            if (!firstTimeSeeing(talker, fromUser, svrId)) return@hookAfter
 
             scope.launch {
                 delay(REPLY_DELAY_MILLIS)
@@ -97,6 +109,19 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
 
     override fun onDisable() {
         scope.cancel()
+    }
+
+    /**
+     * 同一次拍一拍被宿主重复写入时 svrId 相同, 返回 false。
+     * svrId 为 0 (本地写入/老版本) 时无法区分, 按新的一次处理。
+     */
+    private fun firstTimeSeeing(talker: String, fromUser: String, svrId: Long): Boolean {
+        if (svrId == 0L) return true
+        val now = System.currentTimeMillis()
+        if (handledPatIds.size > 256) {
+            handledPatIds.entries.removeIf { now - it.value > HANDLED_TTL_MILLIS }
+        }
+        return handledPatIds.putIfAbsent("$talker|$fromUser|$svrId", now) == null
     }
 
     override fun onClick(context: ComponentActivity) = showAutoPatBackDialog(context)
