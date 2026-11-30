@@ -39,11 +39,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 别人拍我一拍时, 自动在同一个会话里拍回去。
+ * 别人拍我一拍时, 自动在同一个会话里拍回去, 拍几次就回几次。
  *
  * `PatMsgExtension.insertPatMsg` 是宿主拍一拍消息的唯一写入点: 第一条拍一拍会插入新消息,
- * 接连的拍一拍则被合并进已有消息。只在数据库插入事件上挂钩会漏掉合并的那些 (表现就是
- * 回拍一次之后第二次没反应), 所以这里直接挂钩写入器本身, 两条分支都能覆盖。
+ * 接连的拍一拍则被合并进已有消息。合并分支返回的 msgId 是 0, 不能拿返回值判断"是否真的收到
+ * 了一次拍", 否则只有第一次会回拍。这里改为每次写入都回拍, 仅对隐藏联系人主动跳过。
  *
  * 只对「别人拍我」回拍: 自己发出的拍一拍不会再触发, 天然避免死循环。
  */
@@ -78,14 +78,14 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
             val talker = args[0] as String
             val fromUser = args[1] as String
             val pattedUser = args[2] as String
+            WeLogger.d(TAG, "pat insert: talker=$talker from=$fromUser patted=$pattedUser")
 
             // 只有「别人拍我」才回拍; 自己发出的拍一拍不处理。
             if (pattedUser != WeApi.selfWxId || fromUser == WeApi.selfWxId) return@hookAfter
             if (targets.isNotEmpty() && talker !in targets) return@hookAfter
 
-            // 被隐藏联系人拦截时宿主返回 (0, 0), 表示没有真的写入消息, 不回拍。
-            val msgId = (result as? android.util.Pair<*, *>)?.first as? Long ?: return@hookAfter
-            if (msgId == 0L) return@hookAfter
+            // 被隐藏联系人拦截时宿主不会真的写入消息, 这时不回拍。
+            if (HideContacts.isEnabled && HideContacts.isHiddenNow(fromUser)) return@hookAfter
 
             scope.launch {
                 delay(REPLY_DELAY_MILLIS)

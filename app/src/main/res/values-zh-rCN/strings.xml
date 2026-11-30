@@ -4403,7 +4403,7 @@
     <string name="keyword_auto_reply_targets_select">选择会话</string>
     <string name="xfeng_module_menu_entry">小枫模块</string>
     <string name="feature_auto_pat_back_name">自动回拍</string>
-    <string name="feature_auto_pat_back_description">别人拍你时自动拍回去，可指定生效的群聊或好友</string>
+    <string name="feature_auto_pat_back_description">别人拍你时自动拍回去，拍几次就回几次；可指定生效的群聊或好友</string>
     <string name="feature_auto_repeat_name">自动复读</string>
     <string name="feature_auto_repeat_description">会话中连续出现相同消息达到设定条数时自动复读；骰子也计入连续计数，达到条数后会回一个骰子。可指定生效的群聊或好友</string>
     <string name="auto_repeat_menu_enable">开启自动复读</string>
