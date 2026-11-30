@@ -22,6 +22,7 @@ import com.xiao.feng.features.api.core.WeMessageApi
 import com.xiao.feng.features.api.core.models.IWeContact
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.features.items.contacts.HideContacts
 import com.xiao.feng.ui.content.AlertDialogContent
 import com.xiao.feng.ui.content.Button
 import com.xiao.feng.ui.content.ContactsSelector
