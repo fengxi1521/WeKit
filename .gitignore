@@ -38,6 +38,9 @@ local.properties
 
 /decrypted_wechat.db
 
+# 归拢备份含有真实 wxid / 群 id, 禁止入库
+xfeng_aggregation_folders.json
+
 # Signing keys
 *.jks
 *.keystore
