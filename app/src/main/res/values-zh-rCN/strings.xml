@@ -4405,8 +4405,6 @@
     <string name="feature_auto_pat_back_name">自动回拍</string>
     <string name="feature_auto_pat_back_description">别人拍你时自动拍回去，拍几次就回几次；可指定生效的群聊或好友</string>
     <string name="feature_auto_repeat_name">自动复读</string>
-    <string name="feature_auto_solitaire_name">自动接龙</string>
-    <string name="feature_auto_solitaire_description">群里有人发起接龙时，自动把自己的群昵称追加到接龙列表</string>
     <string name="feature_auto_repeat_description">会话中连续出现相同消息达到设定条数时自动复读；骰子也计入连续计数，达到条数后会回一个骰子。可指定生效的群聊或好友</string>
     <string name="auto_repeat_menu_enable">开启自动复读</string>
     <string name="auto_repeat_menu_disable">关闭自动复读</string>
