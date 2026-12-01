@@ -180,6 +180,12 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         // 宿主自带的 atuserlist 才是真正被 @ 的名单, 能排除「别人 @ 了昵称相近的成员」。
         if (!AiChat.isMentioningMe(talker, text, values.getAsString("msgSource"))) return
         if (!AiChat.isConfigured()) return
+        // 只 @ 了昵称(群昵称可能带「辅助57星」这类后缀)、没有正文时不回复。
+        val payload = AiChat.stripSelfMention(talker, text)
+        if (payload.isBlank()) {
+            WeLogger.i(TAG, "ignore bare mention talker=$talker sender=$sender")
+            return
+        }
 
         val msgId = values.getAsLong("msgId") ?: 0L
         val createTime = values.getAsLong("createTime") ?: 0L
@@ -189,7 +195,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         scope.launch {
             delay(REPLY_DEBOUNCE_MILLIS + replyDelaySeconds.coerceAtLeast(0) * 1000L)
             val answer = runCatching {
-                AiChat.requestReplyFor(talker, sender, text, persona, contextCount.coerceIn(0, 50))
+                AiChat.requestReplyFor(talker, sender, payload, persona, contextCount.coerceIn(0, 50))
             }.onFailure {
                 WeLogger.w(TAG, "failed to generate reply for $talker", it)
             }.getOrNull() ?: return@launch
