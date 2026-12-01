@@ -230,10 +230,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         // 已经开启「艾特回复」的群聊交给它按被 @ 的消息单独回复, 避免同一条消息回两遍。
         if (mentioned && AtReply.isActiveFor(talker)) return
 
-        // 去掉 @ 后面的完整群昵称, 避免把「辅助57星」这类名字后缀当正文回复。
-        val replyText = if (mentioned) stripSelfMention(talker, text) else text
-        if (mentioned && replyText.isBlank()) return
-
         val generation = nextGeneration(talker)
         scope.launch {
             delay(REPLY_DEBOUNCE_MILLIS + replyDelaySeconds.coerceAtLeast(0) * 1000L)
@@ -242,7 +238,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             val now = System.currentTimeMillis()
             if (!mentioned && now - (lastReplyAt[talker] ?: 0L) < REPLY_COOLDOWN_MILLIS) return@launch
             lastReplyAt[talker] = now
-            runCatching { reply(talker, sender, msgId, createTime, replyText, mentioned) }
+            runCatching { reply(talker, sender, msgId, createTime, text, mentioned) }
                 .onFailure { WeLogger.w(TAG, "reply failed for $talker", it) }
         }
     }
@@ -284,25 +280,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 「@昵称」必须在此处结束, 否则 @辅助小王 会被当成 @辅助。 */
     private fun mentionPattern(name: String) = Regex("@${Regex.escape(name)}(?![\\p{L}\\p{N}_])")
-
-    /**
-     * 去掉消息里的「@我的群昵称」部分, 只留下对方真正说的话。
-     * 微信 @ 人时会插入完整群昵称(例如「@零碎小雨 辅助57星」), 如果原样丢给 AI,
-     * AI 会把「辅助57星」当成正文去回复; 只 @ 昵称、没有正文时应当不回复。
-     */
-    fun stripSelfMention(talker: String, text: String): String {
-        var result = text
-        // 长名字优先, 避免先匹配到「零碎小雨」而把「辅助57星」留下来。
-        selfNames(talker).sortedByDescending { it.length }.forEach { name ->
-            // 允许昵称里的空格被手打成「辅助 57 星」这种样子。
-            val fuzzy = name.filterNot { it.isWhitespace() }
-                .map { Regex.escape(it.toString()) }
-                .joinToString("[\\s\\u2005]*")
-            if (fuzzy.isEmpty()) return@forEach
-            result = Regex("@$fuzzy[\\s\\u2005]*").replace(result, " ")
-        }
-        return result.trim()
-    }
 
     /** 插入时的 ContentValues 没有自增 msgId 时, 按会话 + 时间查回这条消息。 */
     private fun resolveMsgId(talker: String, createTime: Long): Long = runCatching {
