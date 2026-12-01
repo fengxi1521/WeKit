@@ -23,7 +23,7 @@ symphonia = { version = "0.6", features = [
     "pcm",
     "wav",
 ], default-features = false }
-mp3lame-encoder = "0.2"
+mp3lame-encoder = "0.3"
 anyhow = "1"
 sha2 = { version = "0.11", default-features = false }
 flate2 = { version = "1", default-features = false, features = [
