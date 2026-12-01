@@ -226,7 +226,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (!markSeen(dedupKey)) return
 
         // 被 @ 的消息必须回复, 不能因为后面又来了别的消息就被代次检查取消。
-        val mentioned = isMentioningMe(talker, text, values.getAsString("msgSource"))
+        val mentioned = isMentioningMe(talker, msgId, createTime, values.getAsString("msgSource"))
         // 已经开启「艾特回复」的群聊交给它按被 @ 的消息单独回复, 避免同一条消息回两遍。
         if (mentioned && AtReply.isActiveFor(talker)) return
 
@@ -244,20 +244,24 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     }
 
     /**
-     * 群聊里 @ 我 (群昵称或微信昵称)。「艾特回复」也复用这套判断。
-     *
-     * [msgSource] 有 atuserlist 时以它为准: 别人 @ 了昵称相近的成员(如「@辅助小王」)
-     * 时不会因为文本里出现「@辅助」就误判成在叫我。没有该节点时退回文本匹配, 但要求
-     * @ 后面就是名字结尾, 同样避免前缀误命中。
+     * 群聊里 @ 我: 只认宿主写入的 atuserlist, 不再按文本猜。
+     * 纯文本里出现「@我的名字」并不代表对方真的 @ 了我 (截图里就是手打的文本),
+     * 因此 atuserlist 为空时一律不算 @; 插入回调没带 msgSource 时按 msgId 回查。
      */
-    fun isMentioningMe(talker: String, strippedContent: String, msgSource: String? = null): Boolean {
+    fun isMentioningMe(
+        talker: String,
+        msgId: Long,
+        createTime: Long,
+        msgSource: String?,
+    ): Boolean {
         if (!talker.isGroupChatWxId) return false
         val self = WeApi.selfWxId
         if (self.isBlank()) return false
-        val atUsers = atUserList(msgSource.orEmpty())
-        if (atUsers.isNotEmpty()) return self in atUsers
-        if ('@' !in strippedContent) return false
-        return selfNames(talker).any { mentionPattern(it).containsMatchIn(strippedContent) }
+        var source = msgSource.orEmpty()
+        if (atUserList(source).isEmpty() && (msgId > 0L || createTime > 0L)) {
+            source = loadMsgSource(talker, msgId, createTime)
+        }
+        return self in atUserList(source)
     }
 
     /** 解析 msgSource 里的 atuserlist; 没有该节点时返回空列表。 */
@@ -266,20 +270,21 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    /** 群里可能指向「我」的名字: 群昵称 + 微信昵称。 */
-    private fun selfNames(talker: String): List<String> = buildList {
-        runCatching { WeDatabaseApi.getGroupMemberDisplayName(talker, WeApi.selfWxId) }
-            .getOrDefault("")
-            .takeIf { it.isNotBlank() }
-            ?.let(::add)
-        runCatching { WeDatabaseApi.getDisplayName(WeApi.selfWxId) }
-            .getOrDefault("")
-            .takeIf { it.isNotBlank() }
-            ?.let(::add)
+    /** 插入回调里的 ContentValues 可能没有 msgSource, 按 msgId / 会话+时间回查。 */
+    private fun loadMsgSource(talker: String, msgId: Long, createTime: Long): String = runCatching {
+        val (sql, args) = if (msgId > 0L) {
+            "SELECT msgSource FROM message WHERE msgId = ? LIMIT 1" to arrayOf(msgId.toString())
+        } else {
+            "SELECT msgSource FROM message WHERE talker = ? AND isSend = 0 AND createTime = ? " +
+                "ORDER BY msgId DESC LIMIT 1" to arrayOf(talker, createTime.toString())
+        }
+        WeDatabaseApi.db.rawQuery(sql, args)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+        }.orEmpty()
+    }.getOrElse {
+        WeLogger.w(TAG, "failed to load msgSource for $talker", it)
+        ""
     }
-
-    /** 「@昵称」必须在此处结束, 否则 @辅助小王 会被当成 @辅助。 */
-    private fun mentionPattern(name: String) = Regex("@${Regex.escape(name)}(?![\\p{L}\\p{N}_])")
 
     /** 插入时的 ContentValues 没有自增 msgId 时, 按会话 + 时间查回这条消息。 */
     private fun resolveMsgId(talker: String, createTime: Long): Long = runCatching {

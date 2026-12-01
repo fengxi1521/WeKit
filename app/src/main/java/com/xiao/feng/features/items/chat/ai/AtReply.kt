@@ -177,12 +177,13 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
         val text = rawContent.stripWxId().trim()
         if (text.isEmpty()) return
-        // 宿主自带的 atuserlist 才是真正被 @ 的名单, 能排除「别人 @ 了昵称相近的成员」。
-        if (!AiChat.isMentioningMe(talker, text, values.getAsString("msgSource"))) return
-        if (!AiChat.isConfigured()) return
 
         val msgId = values.getAsLong("msgId") ?: 0L
         val createTime = values.getAsLong("createTime") ?: 0L
+        // 宿主自带的 atuserlist 才是真正被 @ 的名单; 纯文本里手打的「@昵称」不算。
+        if (!AiChat.isMentioningMe(talker, msgId, createTime, values.getAsString("msgSource"))) return
+        if (!AiChat.isConfigured()) return
+
         val key = "$talker|$msgId|$createTime|$text"
         if (!markDedup(key)) return
 
