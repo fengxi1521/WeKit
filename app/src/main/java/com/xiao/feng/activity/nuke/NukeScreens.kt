@@ -95,7 +95,6 @@ import java.util.Locale
 sealed interface NukeDestination {
     data class Category(val id: String) : NukeDestination
     data object ModuleDebug : NukeDestination
-    data object Update : NukeDestination
     data object GeneralSettings : NukeDestination
     data object Appearance : NukeDestination
     data object About : NukeDestination

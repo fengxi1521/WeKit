@@ -95,8 +95,6 @@ import com.xiao.feng.ui.content.nuke.NukeVectorCategoryIcon
 import com.xiao.feng.ui.content.nuke.nukeGroupedCardItem
 import com.xiao.feng.ui.utils.GitHubIcon
 import com.xiao.feng.ui.utils.TelegramIcon
-import com.xiao.feng.utils.AppUpdater
-import com.xiao.feng.utils.UpdateResult
 import com.xiao.feng.utils.WeLogger
 import com.xiao.feng.utils.formatEpoch
 import com.xiao.feng.utils.openInSystem
@@ -122,10 +120,9 @@ fun NukeDestinationPage(
         )
 
         NukeDestination.ModuleDebug -> NukeModuleDebugPage(onBack)
-        NukeDestination.Update -> NukeUpdatePage(onBack)
         NukeDestination.GeneralSettings -> NukeGeneralSettingsPage(onBack)
         NukeDestination.Appearance -> NukeAppearancePage(onBack)
-        NukeDestination.About -> NukeAboutPage(onBack, onOpenDestination)
+        NukeDestination.About -> NukeAboutPage(onBack)
         NukeDestination.Licenses -> NukeLicensesPage(onBack)
     }
 }
@@ -393,116 +390,8 @@ private fun NukeBooleanPreference(
 }
 
 @Composable
-private fun NukeUpdatePage(onBack: (Offset) -> Unit) {
-    val activity = LocalComponentActivity.current
-    val localizedContext by rememberUpdatedState(LocalXiaoFengLocalizedContext.current)
-    val scope = rememberCoroutineScope()
-    var updateInfo by remember { mutableStateOf<UpdateResult.UpdateAvailable?>(null) }
-    var updateError by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-    var resultSummaryRes by remember { mutableIntStateOf(R.string.nuke_update_not_checked) }
-    var availableVersion by remember { mutableStateOf<String?>(null) }
-
-    fun checkForUpdate() {
-        if (checking) return
-        scope.launch {
-            checking = true
-            when (val result = AppUpdater.checkForUpdate()) {
-                UpdateResult.UpToDate -> {
-                    availableVersion = null
-                    resultSummaryRes = R.string.update_up_to_date
-                }
-                is UpdateResult.UpdateAvailable -> {
-                    availableVersion = result.info.versionName
-                    resultSummaryRes = R.string.nuke_update_available_summary
-                    updateInfo = result
-                }
-                is UpdateResult.Error -> {
-                    WeLogger.e("AppUpdater", "failed to check for updates", result.cause)
-                    updateError = result.cause.message ?: localizedContext.getString(R.string.error_unknown)
-                    availableVersion = null
-                    resultSummaryRes = R.string.update_check_failed_title
-                }
-            }
-            checking = false
-        }
-    }
-
-    NukePageScaffold(title = stringResource(R.string.nuke_update_title), onBack = onBack) {
-        item(key = "installed") {
-            NukeSettingGroup(title = stringResource(R.string.nuke_update_installed)) {
-                NukePreferenceRow(
-                    title = BuildConfig.VERSION_NAME,
-                    description = stringResource(
-                        R.string.nuke_installed_version_details,
-                        BuildConfig.VERSION_CODE,
-                        formatEpoch(BuildConfig.BUILD_TIMESTAMP, true),
-                    ),
-                    leading = { NukeVectorCategoryIcon(MaterialSymbols.Outlined.Label) },
-                )
-            }
-        }
-        item(key = "update") {
-            NukeSettingGroup(title = stringResource(R.string.settings_section_update)) {
-                NukePreferenceRow(
-                    title = when {
-                        checking -> stringResource(R.string.nuke_update_checking)
-                        availableVersion != null -> stringResource(resultSummaryRes, availableVersion!!)
-                        else -> stringResource(resultSummaryRes)
-                    },
-                    description = stringResource(R.string.nuke_update_check_summary),
-                    leading = { NukeVectorCategoryIcon(MaterialSymbols.Outlined.Update) },
-                )
-                NukeDivider()
-                NukePreferenceRow(
-                    title = stringResource(R.string.nuke_update_check_again),
-                    leading = { NukeVectorCategoryIcon(MaterialSymbols.Outlined.Update) },
-                    trailing = { NukeCountAndChevron(text = null) },
-                    enabled = !checking,
-                    onClick = { checkForUpdate() },
-                )
-            }
-        }
-    }
-    updateInfo?.let { result ->
-        NukeConfirmDialog(
-            title = stringResource(R.string.update_available_title),
-            message = stringResource(
-                R.string.update_available_message,
-                BuildConfig.VERSION_NAME,
-                result.info.versionName,
-            ),
-            confirmText = stringResource(R.string.nuke_download_install),
-            onDismiss = { updateInfo = null },
-            onConfirm = {
-                updateInfo = null
-                activity.lifecycleScope.launch {
-                    runCatching { AppUpdater.downloadAndInstall(activity, result.info) }
-                        .onFailure { error ->
-                            if (error is CancellationException) throw error
-                            WeLogger.e("AppUpdater", "failed to download update", error)
-                            updateError = localizedContext.getString(
-                                R.string.update_download_failed,
-                                error.message ?: localizedContext.getString(R.string.error_unknown),
-                            )
-                        }
-                }
-            },
-        )
-    }
-    updateError?.let { message ->
-        NukeMessageDialog(
-            title = stringResource(R.string.update_check_failed_title),
-            message = stringResource(R.string.update_error_message, message),
-            onDismiss = { updateError = null },
-        )
-    }
-}
-
-@Composable
 private fun NukeAboutPage(
     onBack: (Offset) -> Unit,
-    onOpenDestination: (NukeDestination, Offset) -> Unit,
 ) {
     val context = LocalContext.current
     NukePageScaffold(title = stringResource(R.string.nuke_about_title), onBack = onBack) {
@@ -528,17 +417,6 @@ private fun NukeAboutPage(
                         lineHeight = 19,
                     )
                 }
-            }
-        }
-        item(key = "update") {
-            NukeSettingGroup(title = stringResource(R.string.settings_section_update)) {
-                NukePreferenceRow(
-                    title = stringResource(R.string.nuke_update_title),
-                    description = stringResource(R.string.nuke_update_check_summary),
-                    leading = { NukeVectorCategoryIcon(MaterialSymbols.Outlined.Update) },
-                    trailing = { NukeCountAndChevron(text = null) },
-                    onClick = { onOpenDestination(NukeDestination.Update, Offset.Zero) },
-                )
             }
         }
     }

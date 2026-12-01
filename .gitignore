@@ -41,6 +41,21 @@ local.properties
 # 归拢备份含有真实 wxid / 群 id, 禁止入库
 xfeng_aggregation_folders.json
 
+# 用户上传的日志 / 配置 / 群列表 / 构建包
+/.uploads/
+
+# 旧构建产物
+/downloads/
+/XiaoFeng-*.apk
+/XiaoFeng-*.zip
+
+# 签名私钥与证书
+/xfeng-release.*
+/xfeng.pk8
+/xfeng.x509.pem
+/xfeng-signing-key-formats.zip
+
+
 # Signing keys
 *.jks
 *.keystore
