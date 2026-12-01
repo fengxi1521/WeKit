@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +28,8 @@ import com.xiao.feng.ui.content.AlertDialogContent
 import com.xiao.feng.ui.content.Button
 import com.xiao.feng.ui.content.ContactsSelector
 import com.xiao.feng.ui.content.DefaultColumn
+import com.xiao.feng.ui.content.m3.BaseItemContainer
+import com.xiao.feng.ui.content.m3.IntNumberPickerWidget
 import com.xiao.feng.ui.utils.ListItem
 import com.xiao.feng.ui.utils.showComposeDialog
 import com.xiao.feng.utils.WeLogger
@@ -58,8 +61,10 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
 
     private const val TAG = "AutoPatBack"
     private const val KEY_TARGETS = "auto_pat_back_targets"
+    private const val KEY_DELAY = "auto_pat_back_delay_seconds"
 
-    private const val REPLY_DELAY_MILLIS = 800L
+    /** 收到拍一拍后等待多久再回拍。 */
+    var delaySeconds: Int by prefOption(KEY_DELAY, 2)
 
     /** 同一次拍一拍的重复写入会在这段时间内被忽略。 */
     private const val HANDLED_TTL_MILLIS = 10 * 60 * 1000L
@@ -101,7 +106,7 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
             if (!firstTimeSeeing(talker, fromUser, svrId)) return@hookAfter
 
             scope.launch {
-                delay(REPLY_DELAY_MILLIS)
+                delay(delaySeconds.coerceIn(1, 10) * 1000L)
                 val sent = runCatching { WeMessageApi.sendPat(talker, fromUser) }.getOrDefault(false)
                 WeLogger.i(TAG, "auto pat back: talker=$talker from=$fromUser sent=$sent")
             }
@@ -146,6 +151,7 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
 private fun showAutoPatBackDialog(context: ComponentActivity) {
     showComposeDialog(context) {
         var targets by remember { mutableStateOf(AutoPatBack.targets) }
+        var delaySeconds by remember { mutableIntStateOf(AutoPatBack.delaySeconds) }
         var contacts by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
         LaunchedEffect(Unit) {
             contacts = withContext(Dispatchers.IO) {
@@ -197,6 +203,22 @@ private fun showAutoPatBackDialog(context: ComponentActivity) {
                             )
                         },
                     )
+
+                    BaseItemContainer {
+                        IntNumberPickerWidget(
+                            title = stringResource(R.string.auto_pat_back_delay_title),
+                            description = stringResource(R.string.auto_pat_back_delay_description),
+                            value = delaySeconds,
+                            startInt = 1,
+                            endInt = 10,
+                            stepSize = 1,
+                            valueSuffix = "s",
+                            onValueChange = {
+                                delaySeconds = it
+                                AutoPatBack.delaySeconds = it
+                            },
+                        )
+                    }
                 }
             },
             confirmButton = {
