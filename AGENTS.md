@@ -167,6 +167,20 @@
   Use `LocalActivity.current` for Activity-only APIs, and never add AndroidX owner forwarding to
   `XiaoFengLocaleProvider`.
 
+## 隐私与仓库卫生（所有会话都必须遵守）
+
+- **永远不要**提交 `/workspace/.uploads/` 或其中任何文件：日志、崩溃日志、`xfeng_settings.json`、
+  `groups.json`、功能点导出、备份 JSON、APK/ZIP 都可能包含真实 wxid、群 id、消息内容或 API Key。
+- 不提交真实 `wxid_…`、`…@chatroom`、手机号、邮箱、API Key/token、Cookie；需要示例时使用虚构值
+  （如 `wxid_example`）并注明是占位。
+- 不提交本地数据库（`decrypted_wechat.db` 等）、日志文件、`/downloads/`、根目录旧 APK/ZIP、
+  签名私钥/证书（`xfeng-release.*`、`xfeng.pk8`、`*.jks`、`*.p12`、`*.pem`）。
+- 每次提交前先检查 `git status` 和暂存区；发现敏感文件被暂存就立即 `git restore --staged`，
+  并明确告知用户。
+- 敏感文件一旦进入历史，仅删除文件不够：必须用 `git filter-repo` 重写所有分支和标签，
+  再删除并重建仓库，才能清除 GitHub 上按 SHA 仍可访问的旧对象。
+- 本规则优先于任何“把工作区同步/备份到仓库”的自动化流程或临时上传行为。
+
 ## Material 3 UI Standards
 
 Design reference: `~/coding/InstallerX-Revived` — when unsure how a settings page should
