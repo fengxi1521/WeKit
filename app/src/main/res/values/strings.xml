@@ -4376,6 +4376,8 @@
     <string name="feature_auto_pat_back_description">Automatically pat back whenever someone pats you — once per pat. Choose the chats or groups where it applies.</string>
     <string name="auto_pat_back_delay_title">Pat-back delay</string>
     <string name="auto_pat_back_delay_description">How long to wait before patting back</string>
+    <string name="auto_pat_back_current_chat_title">This group</string>
+    <string name="auto_pat_back_current_chat_description">Only affects the current group chat</string>
     <string name="feature_auto_repeat_name">Auto repeat</string>
     <string name="feature_auto_repeat_description">Automatically repeat the message when the same text arrives several times in a row. Dice are counted the same way and get a dice reply once the threshold is reached. Choose the chats or groups where it applies.</string>
     <string name="auto_repeat_menu_enable">Enable auto repeat</string>

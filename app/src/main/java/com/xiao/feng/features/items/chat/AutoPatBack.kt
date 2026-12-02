@@ -1,7 +1,9 @@
 package com.xiao.feng.features.items.chat
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.outlined.Touch_app
 import com.xiao.feng.R
 import com.xiao.feng.data.KvStore.prefOption
 import com.xiao.feng.featurepoints.abc.IResolveDex
@@ -21,6 +25,8 @@ import com.xiao.feng.features.api.core.WeApi
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.WeMessageApi
 import com.xiao.feng.features.api.core.models.IWeContact
+import com.xiao.feng.features.api.ui.WeChatInputBarMenuApi
+import com.xiao.feng.features.api.ui.WeCurrentConversationApi
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.features.items.contacts.HideContacts
@@ -30,9 +36,12 @@ import com.xiao.feng.ui.content.ContactsSelector
 import com.xiao.feng.ui.content.DefaultColumn
 import com.xiao.feng.ui.content.m3.BaseItemContainer
 import com.xiao.feng.ui.content.m3.IntNumberPickerWidget
+import com.xiao.feng.ui.content.m3.SegmentedColumn
+import com.xiao.feng.ui.content.m3.SwitchWidget
 import com.xiao.feng.ui.utils.ListItem
 import com.xiao.feng.ui.utils.showComposeDialog
 import com.xiao.feng.utils.WeLogger
+import com.xiao.feng.utils.strings.isGroupChatWxId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,6 +70,7 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
 
     private const val TAG = "AutoPatBack"
     private const val KEY_TARGETS = "auto_pat_back_targets"
+    private const val KEY_EXCLUDED_TARGETS = "auto_pat_back_excluded_targets"
     private const val KEY_DELAY = "auto_pat_back_delay_seconds"
 
     /** 收到拍一拍后等待多久再回拍。 */
@@ -78,10 +88,41 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
     /** 生效会话; 为空表示所有聊天。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
 
+    /** 全部聊天模式下被单独关闭的会话; 只在 [targets] 为空时生效。 */
+    var excludedTargets: Set<String> by prefOption(KEY_EXCLUDED_TARGETS, emptySet<String>())
+
+    /** 本会话当前是否生效; 输入栏长按菜单里的单会话开关用它显示状态。 */
+    fun isGroupEnabled(talker: String): Boolean =
+        if (targets.isEmpty()) talker !in excludedTargets else talker in targets
+
+    /** 输入栏长按: 只改当前会话的生效状态, 不影响其他聊天。 */
+    fun setGroupEnabled(talker: String, enabled: Boolean) {
+        if (targets.isEmpty()) {
+            excludedTargets = if (enabled) excludedTargets - talker else excludedTargets + talker
+        } else {
+            targets = if (enabled) targets + talker else targets - talker
+        }
+    }
+
+    /** 输入栏 "+" 菜单: 单击进完整配置, 长按只调总开关和当前群开关。 */
+    private val menuProvider = WeChatInputBarMenuApi.IActionItemsProvider {
+        val talker = WeCurrentConversationApi.value
+        listOf(
+            WeChatInputBarMenuApi.ActionItem(
+                id = "auto_pat_back",
+                icon = MaterialSymbols.Outlined.Touch_app,
+                label = localizedChatString(R.string.feature_auto_pat_back_name),
+                onClick = { context, _ -> showAutoPatBackDialog(context) },
+                onLongClick = { context, _ -> showAutoPatBackGroupDialog(context, talker) },
+            ),
+        )
+    }
+
     private var scope = newScope()
 
     override fun onEnable() {
         if (!scope.coroutineContext[Job]!!.isActive) scope = newScope()
+        WeChatInputBarMenuApi.addProvider(menuProvider)
         if (methodPatMsgInsert.isPlaceholder) {
             WeLogger.e(TAG, "pat message writer wasn't resolved; auto pat back is skipped")
             return
@@ -97,7 +138,7 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
             // 只有「别人拍我」才回拍; 自己发出的拍一拍不处理。
             val self = WeApi.selfWxId
             if (self.isEmpty() || pattedUser != self || fromUser == self) return@hookAfter
-            if (targets.isNotEmpty() && talker !in targets) return@hookAfter
+            if (!isGroupEnabled(talker)) return@hookAfter
 
             // 被隐藏联系人拦截时宿主不会真的写入消息, 这时不回拍。
             if (HideContacts.isEnabled && HideContacts.isHiddenNow(fromUser)) return@hookAfter
@@ -114,6 +155,7 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
     }
 
     override fun onDisable() {
+        WeChatInputBarMenuApi.removeProvider(menuProvider)
         scope.cancel()
     }
 
@@ -133,22 +175,15 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
     override fun onClick(context: ComponentActivity) = showAutoPatBackDialog(context)
 
     /** 「进群自动启用」入口: 把新群加入生效集合。 */
-    fun addToGroup(groupId: String) {
-        if (targets.isEmpty()) return  // 全部模式, 无需追加
-        if (groupId in targets) return
-        targets = targets + groupId
-    }
+    fun addToGroup(groupId: String) = setGroupEnabled(groupId, true)
 
     /** 「退群清理」入口: 从生效集合移除。 */
-    fun removeFromGroup(groupId: String) {
-        if (groupId !in targets) return
-        targets = targets - groupId
-    }
+    fun removeFromGroup(groupId: String) = setGroupEnabled(groupId, false)
 
     private fun newScope() = CoroutineScope(Dispatchers.IO + SupervisorJob())
 }
 
-private fun showAutoPatBackDialog(context: ComponentActivity) {
+private fun showAutoPatBackDialog(context: Context) {
     showComposeDialog(context) {
         var targets by remember { mutableStateOf(AutoPatBack.targets) }
         var delaySeconds by remember { mutableIntStateOf(AutoPatBack.delaySeconds) }
@@ -224,6 +259,51 @@ private fun showAutoPatBackDialog(context: ComponentActivity) {
             confirmButton = {
                 Button(onClick = onDismiss) {
                     Text(stringResource(R.string.dialog_close))
+                }
+            },
+        )
+    }
+}
+
+/** 长按 "+" 菜单: 总开关 + 当前群聊开关 (只在群聊里显示)。 */
+private fun showAutoPatBackGroupDialog(context: Context, talker: String) {
+    showComposeDialog(context) {
+        var enabled by remember { mutableStateOf(AutoPatBack.isEnabled) }
+        var groupEnabled by remember { mutableStateOf(AutoPatBack.isGroupEnabled(talker)) }
+
+        AlertDialogContent(
+            title = { Text(stringResource(R.string.feature_auto_pat_back_name)) },
+            text = {
+                SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
+                    item {
+                        SwitchWidget(
+                            title = stringResource(R.string.feature_auto_pat_back_name),
+                            description = stringResource(R.string.feature_auto_pat_back_description),
+                            checked = enabled,
+                            onCheckedChange = {
+                                enabled = it
+                                AutoPatBack.applyToggle(it)
+                            },
+                        )
+                    }
+                    if (talker.isGroupChatWxId) {
+                        item {
+                            SwitchWidget(
+                                title = stringResource(R.string.auto_pat_back_current_chat_title),
+                                description = stringResource(R.string.auto_pat_back_current_chat_description),
+                                checked = enabled && groupEnabled,
+                                onCheckedChange = {
+                                    groupEnabled = it
+                                    AutoPatBack.setGroupEnabled(talker, it)
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_done))
                 }
             },
         )
