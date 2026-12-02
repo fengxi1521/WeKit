@@ -82,6 +82,9 @@
     <string name="contact_select_all">全选</string>
     <string name="contact_deselect_all">全不选</string>
     <string name="contact_invert_selection">反选</string>
+    <string name="contact_cleanup_unjoined_groups">清理未加入的群聊</string>
+    <string name="contact_cleanup_unjoined_groups_done">已取消 %1$d 个未加入的群聊</string>
+    <string name="contact_cleanup_unjoined_groups_failed">无法读取群成员，请稍后再试</string>
     <string name="contact_no_matches">无匹配的联系人</string>
     <string name="contact_selected_section">已选</string>
     <string name="contact_confirm_selected_count">确定 (%1$d)</string>

@@ -97,6 +97,9 @@
     <string name="contact_select_all">Select all</string>
     <string name="contact_deselect_all">Deselect all</string>
     <string name="contact_invert_selection">Invert selection</string>
+    <string name="contact_cleanup_unjoined_groups">Remove groups I\'ve left</string>
+    <string name="contact_cleanup_unjoined_groups_done">Removed %1$d group(s) you\'re no longer in</string>
+    <string name="contact_cleanup_unjoined_groups_failed">Couldn\'t read group members, try again later</string>
     <string name="contact_no_matches">No matching contacts</string>
     <string name="contact_selected_section">Selected</string>
     <string name="contact_confirm_selected_count">Confirm (%1$d)</string>

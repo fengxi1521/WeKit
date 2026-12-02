@@ -75,6 +75,7 @@ import com.composables.icons.materialsymbols.outlined.Swap_vert
 import com.composables.icons.materialsymbols.outlined.Tag
 import com.xiao.feng.R
 import com.xiao.feng.i18n.LocalXiaoFengLocalizedContext
+import com.xiao.feng.features.api.core.WeApi
 import com.xiao.feng.features.api.core.WeContactLabelApi
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.models.IWeContact
@@ -86,6 +87,7 @@ import com.xiao.feng.features.items.chat.ConversationGrouping
 import com.xiao.feng.data.KvStore
 import com.xiao.feng.utils.WeLogger
 import com.xiao.feng.utils.android.showToast
+import com.xiao.feng.utils.strings.isGroupChatWxId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -159,7 +161,8 @@ fun BaseContactSelector(
     onItemClick: (IWeContact) -> Unit,
     onSelectAll: ((List<IWeContact>) -> Unit)? = null,
     onDeselectAll: ((List<IWeContact>) -> Unit)? = null,
-    onInvertSelection: ((List<IWeContact>) -> Unit)? = null
+    onInvertSelection: ((List<IWeContact>) -> Unit)? = null,
+    onCleanupUnjoinedGroups: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val localizedContext = LocalXiaoFengLocalizedContext.current
@@ -783,6 +786,29 @@ fun BaseContactSelector(
                                 }
                             }
                         }
+                        if (onCleanupUnjoinedGroups != null) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .padding(bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = onCleanupUnjoinedGroups,
+                                    label = { Text(stringResource(R.string.contact_cleanup_unjoined_groups)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = MaterialSymbols.Outlined.Deselect,
+                                            contentDescription = stringResource(R.string.contact_cleanup_unjoined_groups),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1001,6 +1027,11 @@ fun ContactsSelector(
     var searchQuery by remember { mutableStateOf("") }
     var selectedWxIds by remember { mutableStateOf(initialSelectedWxIds) }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 列表全是群聊时, 允许一键清理「已退出/未加入」的群, 避免把不存在的群当成生效群。
+    val isGroupSelector = contacts.isNotEmpty() && contacts.all { it.wxId.isGroupChatWxId }
+
     val sortedContacts = remember(contacts) { sortContactsByDisplayName(contacts) }
 
     val filteredContacts = remember(searchQuery, sortedContacts) {
@@ -1049,7 +1080,33 @@ fun ContactsSelector(
                 }
             }
             selectedWxIds = newSelection
-        }
+        },
+        onCleanupUnjoinedGroups = if (isGroupSelector) {
+            {
+                scope.launch {
+                    val joined = withContext(Dispatchers.IO) {
+                        runCatching {
+                            WeDatabaseApi.getGroupsContainingMember(WeApi.selfWxId)
+                                .map { it.wxId }
+                                .toSet()
+                        }.getOrNull()
+                    }
+                    if (joined.isNullOrEmpty()) {
+                        showToast(
+                            context,
+                            context.getString(R.string.contact_cleanup_unjoined_groups_failed),
+                        )
+                        return@launch
+                    }
+                    val removed = selectedWxIds.count { it !in joined }
+                    selectedWxIds = selectedWxIds.intersect(joined)
+                    showToast(
+                        context,
+                        context.getString(R.string.contact_cleanup_unjoined_groups_done, removed),
+                    )
+                }
+            }
+        } else null
     )
 }
 
