@@ -8,6 +8,7 @@ import com.xiao.feng.data.KvStore.prefOption
 import com.xiao.feng.features.api.core.WeApi
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.WeDatabaseListenerApi
+import com.xiao.feng.features.api.core.WeMessageApi
 import com.xiao.feng.features.api.core.models.MessageInfo
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
@@ -25,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.LinkedHashMap
+import kotlin.random.Random
 
 /**
  * 群聊里有人 @ 我 时, 用「AI 聊天」的模型配置按对方说的话回一条。
@@ -60,6 +62,10 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_REPLY_ON_QUOTE = "at_reply_reply_on_quote"
     private const val KEY_REPLY_ON_NAME = "at_reply_reply_on_name"
     private const val KEY_NAME_ALIASES = "at_reply_name_aliases"
+    private const val KEY_QUOTE_GRAB_ONLY = "at_reply_quote_grab_only"
+    private const val KEY_NAME_GRAB_ONLY = "at_reply_name_grab_only"
+    private const val KEY_QUOTE_SOURCE = "at_reply_quote_source"
+    private const val KEY_QUOTE_PROBABILITY = "at_reply_quote_probability"
 
     private const val TEXT_MESSAGE_TYPE = 1
     private const val QUOTE_MESSAGE_TYPE = 49
@@ -91,6 +97,24 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 自定义昵称关键词, 逗号/空格/顿号分隔; 命中任意一个就接话。留空时按昵称自动匹配。 */
     var nameAliases: String by prefOption(KEY_NAME_ALIASES, "")
+
+    /** 引用接话是否只在抢到红包后生效。 */
+    var quoteGrabOnly: Boolean by prefOption(KEY_QUOTE_GRAB_ONLY, false)
+
+    /** 昵称接话是否只在抢到红包后生效。 */
+    var nameGrabOnly: Boolean by prefOption(KEY_NAME_GRAB_ONLY, false)
+
+    /** 回复时是否引用对方消息。 */
+    var quoteSource: Boolean by prefOption(KEY_QUOTE_SOURCE, true)
+
+    /** 引用对方消息的概率 (0-100); 其余情况直接发送。 */
+    var quoteProbability: Int by prefOption(KEY_QUOTE_PROBABILITY, 100)
+
+    /** 该群是否在抢到红包后的有效时间内。 */
+    private fun grabbedRecently(talker: String): Boolean {
+        val window = RedPacketSettings.aiReplyWindowMinutes.coerceIn(1, 60) * 60_000L
+        return RedPacketGrabTracker.hasRecentGrab(talker, window)
+    }
 
     private fun nameAliasList(): List<String> =
         nameAliases.split(',', '，', '、', ' ', '\n')
@@ -197,11 +221,6 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
         if (!isGroupEnabled(talker)) return
-        // 「抢红包后接话」由抢红包设置控制: 抢到红包后的一段可配置时间内才接话。
-        if (RedPacketSettings.aiReplyAfterGrab) {
-            val window = RedPacketSettings.aiReplyWindowMinutes.coerceIn(1, 60) * 60_000L
-            if (!RedPacketGrabTracker.hasRecentGrab(talker, window)) return
-        }
 
         val rawContent = values.getAsString("content") ?: return
         val sender = AiChat.groupSenderOf(rawContent)
@@ -216,6 +235,8 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                     AiChat.isMentioningMe(talker, content, values.getAsString("msgSource"))
                 val nameMentioned =
                     !mentioned && replyOnNameMention && isNameMentioned(talker, content)
+                // 昵称接话可以单独要求「抢到红包后才回复」, 不影响 @ 回复。
+                if (nameMentioned && nameGrabOnly && !grabbedRecently(talker)) return
                 when {
                     mentioned -> content
                     nameMentioned -> content
@@ -240,6 +261,8 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 )
                 // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
                 if (quote.chatusr != self && quote.fromusr != self) return
+                // 引用接话可以单独要求「抢到红包后才回复」。
+                if (quoteGrabOnly && !grabbedRecently(talker)) return
                 val title = quote.title.trim().ifBlank { quote.content.trim() }
                 if (title.isEmpty()) return
                 val quoted = quote.content.trim()
@@ -264,10 +287,16 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 WeLogger.w(TAG, "failed to generate reply for $talker", it)
             }.getOrNull() ?: return@launch
 
-            val sent = runCatching {
-                AiChat.sendQuotedOrMentioned(talker, sender, msgId, createTime, answer)
-            }.getOrDefault(false)
-            WeLogger.i(TAG, "at reply talker=$talker sender=$sender sent=$sent")
+            val useQuote = quoteSource &&
+                (quoteProbability >= 100 || Random.nextInt(100) < quoteProbability)
+            val sent = if (useQuote) {
+                runCatching {
+                    AiChat.sendQuotedOrMentioned(talker, sender, msgId, createTime, answer)
+                }.getOrDefault(false)
+            } else {
+                runCatching { WeMessageApi.sendText(talker, answer) }.getOrDefault(false)
+            }
+            WeLogger.i(TAG, "at reply talker=$talker sender=$sender quoted=$useQuote sent=$sent")
         }
     }
 

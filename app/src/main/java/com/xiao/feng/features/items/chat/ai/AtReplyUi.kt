@@ -43,6 +43,10 @@ fun showAtReplyDialog(context: Context) {
         var replyOnQuote by remember { mutableStateOf(AtReply.replyOnQuote) }
         var replyOnName by remember { mutableStateOf(AtReply.replyOnNameMention) }
         var nameAliasInput by remember { mutableStateOf(AtReply.nameAliases) }
+        var quoteGrabOnly by remember { mutableStateOf(AtReply.quoteGrabOnly) }
+        var nameGrabOnly by remember { mutableStateOf(AtReply.nameGrabOnly) }
+        var quoteSource by remember { mutableStateOf(AtReply.quoteSource) }
+        var quoteProbabilityInput by remember { mutableIntStateOf(AtReply.quoteProbability) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
@@ -82,6 +86,19 @@ fun showAtReplyDialog(context: Context) {
                                     AtReply.replyOnQuote = it
                                 },
                             )
+                        }
+                        if (replyOnQuote) {
+                            item {
+                                SwitchWidget(
+                                    title = stringResource(R.string.at_reply_trigger_grab_only_title),
+                                    description = stringResource(R.string.at_reply_trigger_grab_only_description),
+                                    checked = quoteGrabOnly,
+                                    onCheckedChange = {
+                                        quoteGrabOnly = it
+                                        AtReply.quoteGrabOnly = it
+                                    },
+                                )
+                            }
                         }
                         item {
                             SwitchWidget(
@@ -136,6 +153,17 @@ fun showAtReplyDialog(context: Context) {
                                                 },
                                             )
                                         }
+                                    },
+                                )
+                            }
+                            item {
+                                SwitchWidget(
+                                    title = stringResource(R.string.at_reply_trigger_grab_only_title),
+                                    description = stringResource(R.string.at_reply_trigger_grab_only_description),
+                                    checked = nameGrabOnly,
+                                    onCheckedChange = {
+                                        nameGrabOnly = it
+                                        AtReply.nameGrabOnly = it
                                     },
                                 )
                             }
@@ -218,6 +246,35 @@ fun showAtReplyDialog(context: Context) {
                                     }
                                 },
                             )
+                        }
+                        item {
+                            SwitchWidget(
+                                title = stringResource(R.string.at_reply_quote_source_title),
+                                description = stringResource(R.string.at_reply_quote_source_description),
+                                checked = quoteSource,
+                                onCheckedChange = {
+                                    quoteSource = it
+                                    AtReply.quoteSource = it
+                                },
+                            )
+                        }
+                        if (quoteSource) {
+                            item {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(R.string.at_reply_quote_probability_title),
+                                        value = quoteProbabilityInput,
+                                        startInt = 0,
+                                        endInt = 100,
+                                        stepSize = 5,
+                                        valueSuffix = "%",
+                                        onValueChange = {
+                                            quoteProbabilityInput = it
+                                            AtReply.quoteProbability = it
+                                        },
+                                    )
+                                }
+                            }
                         }
                         item {
                             BaseItemContainer {

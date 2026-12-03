@@ -3657,9 +3657,13 @@
 
     <string name="payment_red_packet_global_summary">Configure the default claiming conditions and post-claim actions</string>
     <string name="payment_red_packet_block_new_groups">Do not grab in new groups</string>
-    <string name="payment_red_packet_ai_reply_title">Let AI reply after red packets</string>
-    <string name="payment_red_packet_ai_reply_description">After grabbing a red packet, allow At Reply to respond to quotes and nickname mentions for a while</string>
     <string name="payment_red_packet_ai_reply_window">Reply window after red packet</string>
+    <string name="payment_red_packet_ai_reply_description">How long AI replies stay allowed after grabbing a red packet (enable per trigger in At Reply)</string>
+    <string name="at_reply_trigger_grab_only_title">Only after red packets</string>
+    <string name="at_reply_trigger_grab_only_description">Only reply within the window after grabbing a red packet here; turn off to reply without grabbing</string>
+    <string name="at_reply_quote_source_title">Quote the source message</string>
+    <string name="at_reply_quote_source_description">Turn off to send directly without quoting</string>
+    <string name="at_reply_quote_probability_title">Quote probability</string>
     <string name="payment_red_packet_block_new_groups_description">Groups joined after enabling this are skipped by default; enable them individually in group settings</string>
     <string name="payment_red_packet_stats_title">Red packet statistics</string>
     <string name="payment_red_packet_stats">Total %1$d · ¥%2$.2f; today %3$d · ¥%4$.2f</string>

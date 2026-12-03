@@ -3696,9 +3696,13 @@
     <string name="payment_history_unknown_status">红包 [%1$s] 状态未知 (status=%2$d)</string>
     <string name="payment_red_packet_global_summary">配置默认抢红包条件与抢到后的操作</string>
     <string name="payment_red_packet_block_new_groups">新进群不抢红包</string>
-    <string name="payment_red_packet_ai_reply_title">抢到红包后允许 AI 接话</string>
-    <string name="payment_red_packet_ai_reply_description">抢到红包后的一段时间内，允许「艾特回复」在群里接话（引用或提到昵称）</string>
     <string name="payment_red_packet_ai_reply_window">红包后接话时间</string>
+    <string name="payment_red_packet_ai_reply_description">抢到红包后多长时间内允许 AI 接话（在艾特回复里为引用/昵称单独开启）</string>
+    <string name="at_reply_trigger_grab_only_title">仅抢红包后回复</string>
+    <string name="at_reply_trigger_grab_only_description">只在这个群抢到红包后的一段时间内回复；关闭则不需要抢红包</string>
+    <string name="at_reply_quote_source_title">引用对方消息</string>
+    <string name="at_reply_quote_source_description">关闭后直接发送，不引用原消息</string>
+    <string name="at_reply_quote_probability_title">引用概率</string>
     <string name="payment_red_packet_block_new_groups_description">之后新加入的群默认不抢，可在群设置里单独打开</string>
     <string name="payment_red_packet_stats_title">抢红包统计</string>
     <string name="payment_red_packet_stats">累计 %1$d 个 · ¥%2$.2f；今日 %3$d 个 · ¥%4$.2f</string>
