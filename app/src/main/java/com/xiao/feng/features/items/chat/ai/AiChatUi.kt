@@ -38,6 +38,8 @@ import com.xiao.feng.ui.content.ContactsSelector
 import com.xiao.feng.ui.content.WeTimeOfDayField
 import com.xiao.feng.ui.content.m3.BaseItemContainer
 import com.xiao.feng.ui.content.m3.BaseWidget
+import com.xiao.feng.ui.content.m3.DropDownMenuWidget
+import com.xiao.feng.ui.content.m3.DropdownOption
 import com.xiao.feng.ui.content.m3.IntNumberPickerWidget
 import com.xiao.feng.ui.content.m3.SegmentedColumn
 import com.xiao.feng.ui.content.m3.SwitchWidget
@@ -67,6 +69,8 @@ fun showAiChatDialog(context: Context) {
         var bubbleEndInput by remember { mutableIntStateOf(AiChat.bubbleEndMinute) }
         var bubbleMinInput by remember { mutableIntStateOf(AiChat.bubbleMinMinutes) }
         var bubbleMaxInput by remember { mutableIntStateOf(AiChat.bubbleMaxMinutes) }
+        var bubbleModeInput by remember { mutableStateOf(AiChat.bubbleMode) }
+        var bubbleCountInput by remember { mutableIntStateOf(AiChat.bubbleDailyCount) }
 
         var contacts by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
         LaunchedEffect(Unit) {
@@ -365,37 +369,80 @@ fun showAiChatDialog(context: Context) {
                                     )
                                 }
                                 item {
-                                    BaseItemContainer {
-                                        IntNumberPickerWidget(
-                                            title = stringResource(R.string.ai_chat_bubble_min_title),
-                                            value = bubbleMinInput,
-                                            startInt = 1,
-                                            endInt = 720,
-                                            stepSize = 1,
-                                            valueSuffix = "min",
-                                            onValueChange = {
-                                                bubbleMinInput = it
-                                                AiChat.bubbleMinMinutes = it
-                                                AiChat.restartAutomation()
-                                            },
-                                        )
-                                    }
+                                    DropDownMenuWidget(
+                                        title = stringResource(R.string.ai_chat_bubble_mode_title),
+                                        description = null,
+                                        value = bubbleModeInput,
+                                        options = listOf(
+                                            DropdownOption(
+                                                AiChat.BUBBLE_MODE_DAILY,
+                                                stringResource(R.string.ai_chat_bubble_mode_daily),
+                                            ),
+                                            DropdownOption(
+                                                AiChat.BUBBLE_MODE_INTERVAL,
+                                                stringResource(R.string.ai_chat_bubble_mode_interval),
+                                            ),
+                                        ),
+                                        onValueChange = {
+                                            bubbleModeInput = it
+                                            AiChat.bubbleMode = it
+                                            AiChat.restartAutomation()
+                                        },
+                                    )
                                 }
-                                item {
-                                    BaseItemContainer {
-                                        IntNumberPickerWidget(
-                                            title = stringResource(R.string.ai_chat_bubble_max_title),
-                                            value = bubbleMaxInput,
-                                            startInt = 1,
-                                            endInt = 1440,
-                                            stepSize = 1,
-                                            valueSuffix = "min",
-                                            onValueChange = {
-                                                bubbleMaxInput = it
-                                                AiChat.bubbleMaxMinutes = it
-                                                AiChat.restartAutomation()
-                                            },
-                                        )
+                                if (bubbleModeInput == AiChat.BUBBLE_MODE_DAILY) {
+                                    item {
+                                        BaseItemContainer {
+                                            IntNumberPickerWidget(
+                                                title = stringResource(R.string.ai_chat_bubble_count_title),
+                                                description = stringResource(R.string.ai_chat_bubble_count_description),
+                                                value = bubbleCountInput,
+                                                startInt = 1,
+                                                endInt = 100,
+                                                stepSize = 1,
+                                                valueSuffix = stringResource(R.string.ai_chat_bubble_count_suffix),
+                                                onValueChange = {
+                                                    bubbleCountInput = it
+                                                    AiChat.bubbleDailyCount = it
+                                                    AiChat.restartAutomation()
+                                                },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    item {
+                                        BaseItemContainer {
+                                            IntNumberPickerWidget(
+                                                title = stringResource(R.string.ai_chat_bubble_min_title),
+                                                value = bubbleMinInput,
+                                                startInt = 1,
+                                                endInt = 720,
+                                                stepSize = 1,
+                                                valueSuffix = "min",
+                                                onValueChange = {
+                                                    bubbleMinInput = it
+                                                    AiChat.bubbleMinMinutes = it
+                                                    AiChat.restartAutomation()
+                                                },
+                                            )
+                                        }
+                                    }
+                                    item {
+                                        BaseItemContainer {
+                                            IntNumberPickerWidget(
+                                                title = stringResource(R.string.ai_chat_bubble_max_title),
+                                                value = bubbleMaxInput,
+                                                startInt = 1,
+                                                endInt = 1440,
+                                                stepSize = 1,
+                                                valueSuffix = "min",
+                                                onValueChange = {
+                                                    bubbleMaxInput = it
+                                                    AiChat.bubbleMaxMinutes = it
+                                                    AiChat.restartAutomation()
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }

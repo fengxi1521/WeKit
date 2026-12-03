@@ -84,8 +84,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val REPLY_COOLDOWN_MILLIS = 15_000L
 
     /** 会话最近有消息时不冒泡, 避免打断正在进行的聊天。 */
-    private const val BUBBLE_IDLE_MILLIS = 10L * 60L * 1000L
-
     private const val MAX_REPLY_CHARS = 200
     private const val MAX_DEDUP_KEYS = 256
 
@@ -108,6 +106,12 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_BUBBLE_END = "ai_chat_bubble_end_minute"
     private const val KEY_BUBBLE_MIN = "ai_chat_bubble_min_minutes"
     private const val KEY_BUBBLE_MAX = "ai_chat_bubble_max_minutes"
+    private const val KEY_BUBBLE_MODE = "ai_chat_bubble_mode"
+    private const val KEY_BUBBLE_COUNT = "ai_chat_bubble_daily_count"
+
+    /** 说话时间点的两种安排方式: 每天固定条数平均分布 / 随机间隔。 */
+    const val BUBBLE_MODE_DAILY = "daily"
+    const val BUBBLE_MODE_INTERVAL = "interval"
 
     var chatEnabled: Boolean by prefOption(KEY_ENABLED, false)
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
@@ -128,9 +132,16 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     var bubbleEndMinute: Int by prefOption(KEY_BUBBLE_END, 22 * 60)
     var bubbleMinMinutes: Int by prefOption(KEY_BUBBLE_MIN, 30)
     var bubbleMaxMinutes: Int by prefOption(KEY_BUBBLE_MAX, 120)
+    var bubbleMode: String by prefOption(KEY_BUBBLE_MODE, BUBBLE_MODE_DAILY)
+    var bubbleDailyCount: Int by prefOption(KEY_BUBBLE_COUNT, 10)
 
     private var scope = newScope()
     private var bubbleJob: Job? = null
+
+    /** 每天说话时间点的缓存; 设置变化或跨天时重新生成。 */
+    private val bubbleScheduleLock = Any()
+    private var bubbleScheduleDay: Int = -1
+    private var bubbleSchedule: List<Long> = emptyList()
 
     /** 输入栏 "+" 菜单里的 AI 聊天入口: 单击进完整配置, 长按只调当前会话的开关。 */
     private val menuProvider = WeChatInputBarMenuApi.IActionItemsProvider {
@@ -192,10 +203,15 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     fun restartAutomation() {
         bubbleJob?.cancel()
         bubbleJob = null
+        synchronized(bubbleScheduleLock) {
+            bubbleScheduleDay = -1
+            bubbleSchedule = emptyList()
+        }
         if (!chatEnabled || !bubbleEnabled || targets.isEmpty()) return
         bubbleJob = scope.launch {
             while (isActive) {
-                delay(nextBubbleIntervalMillis())
+                if (!chatEnabled || !bubbleEnabled) break
+                delay(nextBubbleDelayMillis())
                 if (!chatEnabled || !bubbleEnabled) continue
                 if (!withinBubbleWindow()) continue
                 val talker = targets.randomOrNull() ?: continue
@@ -426,9 +442,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private suspend fun bubble(talker: String) {
         val config = snapshot()
         if (config.apiKey.isBlank()) return
-        val last = runCatching { WeDatabaseApi.getMessages(talker, 1, 1).firstOrNull() }.getOrNull()
-        val lastMillis = last?.createTime?.times(1000L) ?: 0L
-        if (System.currentTimeMillis() - lastMillis < BUBBLE_IDLE_MILLIS) return
 
         val messages = buildMessages(
             talker = talker,
@@ -559,7 +572,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 append("\n- 如果这句话是在接上面某个人说的内容，就顺着被接的那件事回应，不要答非所问。")
             }
             if (bubble) {
-                append("\n\n现在聊天比较冷清，请你主动冒个泡：发一句能开启话题或活跃气氛的话。")
+                append("\n\n现在轮到你主动在群里说一句：结合上面最近的聊天内容，像普通群友一样自然地插一句话，")
+                append("顺着他们正在聊的话题接，不要生硬地开启新话题，也不要重复别人刚说过的话。")
             }
             append("\n当前时间：$time。")
         }
@@ -639,8 +653,71 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private fun nextGeneration(talker: String): Int =
         generations.compute(talker) { _, value -> (value ?: 0) + 1 }!!
 
-    private fun withinBubbleWindow(): Boolean {
+    /** 距下一次说话还有多久: 按每天条数时用预先均匀分布的时间点, 按间隔时随机取值。 */
+    private fun nextBubbleDelayMillis(): Long {
+        val now = System.currentTimeMillis()
+        if (bubbleMode == BUBBLE_MODE_DAILY) {
+            val next = synchronized(bubbleScheduleLock) {
+                dailyBubbleTargets().firstOrNull { it > now }
+            }
+            return if (next != null) {
+                (next - now).coerceAtLeast(1_000L)
+            } else {
+                millisUntilNextWindowStart(now)
+            }
+        }
+        val interval = nextBubbleIntervalMillis()
+        return if (withinBubbleWindow(now + interval)) interval else millisUntilNextWindowStart(now)
+    }
+
+    /**
+     * 今天的时间点: 把时间段切成 [count] 个等长区间, 每个区间内随机取一个点,
+     * 保证整天平均分布, 不会集中在同一个时间点。跨天时间段会自动顺延到次日。
+     */
+    private fun dailyBubbleTargets(): List<Long> {
         val now = Calendar.getInstance()
+        val dayKey = now.get(Calendar.YEAR) * 1000 + now.get(Calendar.DAY_OF_YEAR)
+        if (dayKey == bubbleScheduleDay) return bubbleSchedule
+        bubbleScheduleDay = dayKey
+        bubbleSchedule = buildDailyBubbleTargets(now, bubbleDailyCount.coerceIn(1, 100))
+        return bubbleSchedule
+    }
+
+    private fun buildDailyBubbleTargets(now: Calendar, count: Int): List<Long> {
+        val start = bubbleStartMinute.coerceIn(0, 1439)
+        val end = bubbleEndMinute.coerceIn(0, 1439)
+        val windowLength = if (start <= end) end - start else 1440 - start + end
+        if (windowLength <= 0) return emptyList()
+        val slot = windowLength.toDouble() / count
+        val midnight = (now.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return (0 until count).map { index ->
+            val offset = (index * slot + Random.nextDouble() * slot).toInt().coerceIn(0, windowLength - 1)
+            val absoluteMinute = start + offset
+            val dayShift = absoluteMinute / 1440
+            midnight + dayShift * 86_400_000L + (absoluteMinute % 1440) * 60_000L
+        }.sorted()
+    }
+
+    private fun millisUntilNextWindowStart(nowMillis: Long): Long {
+        val start = bubbleStartMinute.coerceIn(0, 1439)
+        val next = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, start / 60)
+            set(Calendar.MINUTE, start % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (next.timeInMillis <= nowMillis) next.add(Calendar.DAY_OF_YEAR, 1)
+        return (next.timeInMillis - nowMillis).coerceAtLeast(1_000L)
+    }
+
+    private fun withinBubbleWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
         val start = bubbleStartMinute.coerceIn(0, 1439)
         val end = bubbleEndMinute.coerceIn(0, 1439)
