@@ -2,6 +2,7 @@ package com.xiao.feng.features.api.core
 
 import android.annotation.SuppressLint
 import android.content.ContentValues
+import com.tencent.wcdb.database.SQLiteDatabase
 import dev.ujhhgtg.reflekt.reflekt
 import dev.ujhhgtg.reflekt.utils.toClass
 import com.xiao.feng.R
