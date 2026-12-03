@@ -4431,8 +4431,11 @@
     <string name="auto_repeat_group_switch_title">本群自动复读</string>
     <string name="auto_repeat_group_switch_description">只影响当前群聊，关闭后本群不再自动复读</string>
     <string name="auto_repeat_interval_title">复读间隔</string>
-    <string name="auto_repeat_interval_description">两次自动复读之间至少间隔这么久，避免短时间内连续复读</string>
-    <string name="auto_repeat_interval_suffix">秒</string>
+    <string name="auto_repeat_interval_description">两次自动复读之间至少间隔这么久，避免短时间内连续复读；0 表示不限制</string>
+    <string name="auto_repeat_interval_suffix">分钟</string>
+    <string name="auto_repeat_delay_title">复读延迟</string>
+    <string name="auto_repeat_delay_description">触发后等待这么久再发送复读</string>
+    <string name="auto_repeat_delay_suffix">秒</string>
     <string name="auto_repeat_exclude_title">不复读关键词</string>
     <string name="auto_repeat_exclude_description">消息包含这些词时不复读；用逗号、空格或顿号分隔</string>
     <string name="auto_repeat_exclude_empty">未设置</string>

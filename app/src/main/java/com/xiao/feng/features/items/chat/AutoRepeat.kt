@@ -53,9 +53,9 @@ private const val AUTO_REPEAT_DEFAULT_THRESHOLD = 2
 private const val AUTO_REPEAT_MIN_THRESHOLD = 2
 private const val AUTO_REPEAT_MAX_THRESHOLD = 20
 
-private const val AUTO_REPEAT_DEFAULT_INTERVAL_SECONDS = 3
-private const val AUTO_REPEAT_MIN_INTERVAL_SECONDS = 1
-private const val AUTO_REPEAT_MAX_INTERVAL_SECONDS = 120
+private const val AUTO_REPEAT_DEFAULT_INTERVAL_MINUTES = 1
+private const val AUTO_REPEAT_MIN_INTERVAL_MINUTES = 0
+private const val AUTO_REPEAT_MAX_INTERVAL_MINUTES = 120
 
 private const val AUTO_REPEAT_DEFAULT_DEDUP_HOURS = 2
 private const val AUTO_REPEAT_MIN_DEDUP_HOURS = 0
@@ -84,7 +84,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_TARGETS = "auto_repeat_targets"
     private const val KEY_THRESHOLD = "auto_repeat_threshold"
     private const val KEY_MUTED_GROUPS = "auto_repeat_muted_groups"
-    private const val KEY_INTERVAL_SECONDS = "auto_repeat_interval_seconds"
+    private const val KEY_INTERVAL_MINUTES = "auto_repeat_interval_minutes"
     private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
     private const val KEY_EXCLUDE_EXACT = "auto_repeat_exclude_exact"
     private const val KEY_DEDUP_HOURS = "auto_repeat_dedup_hours"
@@ -105,10 +105,10 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** 连续相同消息达到该条数后自动复读。 */
     var repeatThreshold: Int by prefOption(KEY_THRESHOLD, AUTO_REPEAT_DEFAULT_THRESHOLD)
 
-    /** 两次自动复读之间的最小间隔(秒), 避免短时间内连续复读。 */
-    var repeatIntervalSeconds: Int by prefOption(
-        KEY_INTERVAL_SECONDS,
-        AUTO_REPEAT_DEFAULT_INTERVAL_SECONDS,
+    /** 两次自动复读之间的最小间隔(分钟), 避免短时间内连续复读; 0 表示不限制。 */
+    var repeatIntervalMinutes: Int by prefOption(
+        KEY_INTERVAL_MINUTES,
+        AUTO_REPEAT_DEFAULT_INTERVAL_MINUTES,
     )
 
     /** 命中这些词的消息不复读; 逗号、空格或顿号分隔。 */
@@ -176,7 +176,14 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
         val threshold = repeatThreshold.coerceIn(AUTO_REPEAT_MIN_THRESHOLD, AUTO_REPEAT_MAX_THRESHOLD)
         val cooldownMillis =
-            repeatIntervalSeconds.coerceIn(AUTO_REPEAT_MIN_INTERVAL_SECONDS, AUTO_REPEAT_MAX_INTERVAL_SECONDS) * 1000L
+            repeatIntervalMinutes.coerceIn(
+                AUTO_REPEAT_MIN_INTERVAL_MINUTES,
+                AUTO_REPEAT_MAX_INTERVAL_MINUTES,
+            ) * 60_000L
+        val sendDelayMillis = maxOf(
+            SEND_DELAY_MILLIS,
+            repeatDelaySeconds.coerceIn(AUTO_REPEAT_MIN_DELAY_SECONDS, AUTO_REPEAT_MAX_DELAY_SECONDS) * 1000L,
+        )
         val excludeWords = excludeKeywordList()
         val excludeExact = excludeExactMatch
         val dedupWindowMillis = dedupWindowHours
@@ -226,7 +233,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (!shouldRepeat) return
 
         scope.launch {
-            delay(SEND_DELAY_MILLIS)
+            delay(sendDelayMillis)
             val sent = if (token == DICE_TOKEN) {
                 runCatching { WeMessageApi.sendEmojiByMd5(talker, EmojiGameControl.MD5_DICE) }
                     .getOrDefault(false)
@@ -292,9 +299,17 @@ fun showAutoRepeatDialog(context: Context) {
         }
         var interval by remember {
             mutableIntStateOf(
-                AutoRepeat.repeatIntervalSeconds.coerceIn(
-                    AUTO_REPEAT_MIN_INTERVAL_SECONDS,
-                    AUTO_REPEAT_MAX_INTERVAL_SECONDS,
+                AutoRepeat.repeatIntervalMinutes.coerceIn(
+                    AUTO_REPEAT_MIN_INTERVAL_MINUTES,
+                    AUTO_REPEAT_MAX_INTERVAL_MINUTES,
+                )
+            )
+        }
+        var delaySeconds by remember {
+            mutableIntStateOf(
+                AutoRepeat.repeatDelaySeconds.coerceIn(
+                    AUTO_REPEAT_MIN_DELAY_SECONDS,
+                    AUTO_REPEAT_MAX_DELAY_SECONDS,
                 )
             )
         }
@@ -387,13 +402,29 @@ fun showAutoRepeatDialog(context: Context) {
                             title = stringResource(R.string.auto_repeat_interval_title),
                             description = stringResource(R.string.auto_repeat_interval_description),
                             value = interval,
-                            startInt = AUTO_REPEAT_MIN_INTERVAL_SECONDS,
-                            endInt = AUTO_REPEAT_MAX_INTERVAL_SECONDS,
+                            startInt = AUTO_REPEAT_MIN_INTERVAL_MINUTES,
+                            endInt = AUTO_REPEAT_MAX_INTERVAL_MINUTES,
                             stepSize = 1,
                             valueSuffix = stringResource(R.string.auto_repeat_interval_suffix),
                             onValueChange = { value ->
                                 interval = value
-                                AutoRepeat.repeatIntervalSeconds = value
+                                AutoRepeat.repeatIntervalMinutes = value
+                            },
+                        )
+                    }
+
+                    BaseItemContainer {
+                        IntNumberPickerWidget(
+                            title = stringResource(R.string.auto_repeat_delay_title),
+                            description = stringResource(R.string.auto_repeat_delay_description),
+                            value = delaySeconds,
+                            startInt = AUTO_REPEAT_MIN_DELAY_SECONDS,
+                            endInt = AUTO_REPEAT_MAX_DELAY_SECONDS,
+                            stepSize = 1,
+                            valueSuffix = stringResource(R.string.auto_repeat_delay_suffix),
+                            onValueChange = { value ->
+                                delaySeconds = value
+                                AutoRepeat.repeatDelaySeconds = value
                             },
                         )
                     }

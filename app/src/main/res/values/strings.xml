@@ -4401,8 +4401,11 @@
     <string name="auto_repeat_group_switch_title">Auto repeat in this group</string>
     <string name="auto_repeat_group_switch_description">Only affects this group; turn it off to stop auto repeat here</string>
     <string name="auto_repeat_interval_title">Repeat interval</string>
-    <string name="auto_repeat_interval_description">Minimum time between two auto repeats, so it won’t repeat several times in a short period</string>
-    <string name="auto_repeat_interval_suffix">s</string>
+    <string name="auto_repeat_interval_description">Minimum time between two auto repeats, so it won’t repeat several times in a short period; 0 disables it</string>
+    <string name="auto_repeat_interval_suffix">min</string>
+    <string name="auto_repeat_delay_title">Repeat delay</string>
+    <string name="auto_repeat_delay_description">Wait this long after the trigger before sending the repeat</string>
+    <string name="auto_repeat_delay_suffix">s</string>
     <string name="auto_repeat_exclude_title">Never repeat keywords</string>
     <string name="auto_repeat_exclude_description">Messages containing these words are not repeated. Separate words with commas, spaces, or enumeration marks.</string>
     <string name="auto_repeat_exclude_empty">Not set</string>
