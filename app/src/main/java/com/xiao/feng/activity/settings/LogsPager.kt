@@ -95,6 +95,8 @@ import com.xiao.feng.utils.formatBytesSize
 import com.xiao.feng.utils.formatEpoch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.file.Path
@@ -558,6 +560,26 @@ private fun LogTabContent(
             if (currentOperationToken === operationToken) {
                 loading = false
                 if (completedSuccessfully) refreshRequest?.let(onRefreshFinished)
+            }
+        }
+    }
+
+    // 日志页打开期间自动跟随文件变化, 不必手动刷新或强杀宿主才能看到最新记录。
+    LaunchedEffect(kind, files, selectedIndex) {
+        val selectedFile = files.getOrNull(selectedIndex) ?: return@LaunchedEffect
+        var lastSignature = -1L
+        while (isActive) {
+            delay(2000)
+            val signature = runCatching {
+                selectedFile.fileSize() * 31 + selectedFile.getLastModifiedTime().toMillis()
+            }.getOrDefault(-1L)
+            if (signature == lastSignature) continue
+            lastSignature = signature
+            val text = withContext(Dispatchers.IO) { readLog(localizedContext, selectedFile) }
+            when (kind) {
+                LogKind.RUN -> runEntries = withContext(Dispatchers.Default) { parseRunLog(text) }
+                LogKind.CRASH -> crashSections =
+                    withContext(Dispatchers.Default) { parseCrashLog(text) }
             }
         }
     }
