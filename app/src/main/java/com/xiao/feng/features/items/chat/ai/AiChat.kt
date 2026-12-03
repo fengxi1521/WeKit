@@ -268,12 +268,21 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /**
      * 群里有人提到我的昵称 (不带 @) 时返回 true, 用于「讨论到我」接话。
-     * 只认长度不小于 2 的名字, 避免单字昵称在正常聊天里频繁误触发。
+     *
+     * 长昵称只认完整名字, 避免昵称里的段位/位置等装饰词每天被误触发;
+     * 四个字以内的短昵称额外认任意连续两个字, 这样「零碎小雨」被叫「小雨」也能接上。
      */
     fun isNameMentioned(talker: String, text: String): Boolean {
         if (!talker.isGroupChatWxId) return false
         if (WeApi.selfWxId.isBlank()) return false
-        return selfNames(talker).any { it.length >= 2 && it in text }
+        return selfNames(talker).any { name ->
+            when {
+                name.length < 2 -> false
+                name in text -> true
+                name.length <= 4 -> name.windowed(2).any { it in text }
+                else -> false
+            }
+        }
     }
 
     /** 群里可能指向「我」的名字: 群昵称 + 微信昵称。 */
