@@ -4287,6 +4287,9 @@
     <string name="at_reply_quote_description">有人引用我的訊息時自動回覆</string>
     <string name="at_reply_name_title">暱稱接話</string>
     <string name="at_reply_name_description">群裡提到我的暱稱（不用 @）時自動回覆</string>
+    <string name="at_reply_name_alias_title">暱稱關鍵詞</string>
+    <string name="at_reply_name_alias_description">用逗號或空格分隔，出現任意一個就接話</string>
+    <string name="at_reply_name_alias_auto">未設定，按暱稱自動匹配</string>
     <string name="at_reply_grab_only_title">僅搶紅包後接話</string>
     <string name="at_reply_grab_only_description">只在搶到紅包後的一段時間內接話（時長見下）</string>
     <string name="at_reply_grab_window_title">紅包後接話時間</string>

@@ -4523,6 +4523,9 @@
     <string name="at_reply_quote_description">有人引用我的消息时自动回复</string>
     <string name="at_reply_name_title">昵称接话</string>
     <string name="at_reply_name_description">群里提到我的昵称（不用 @）时自动回复</string>
+    <string name="at_reply_name_alias_title">昵称关键词</string>
+    <string name="at_reply_name_alias_description">用逗号或空格分隔，出现任意一个就接话</string>
+    <string name="at_reply_name_alias_auto">未设置，按昵称自动匹配</string>
     <string name="at_reply_grab_only_title">仅抢红包后接话</string>
     <string name="at_reply_grab_only_description">只在抢到红包后的一段时间内接话（时长见下）</string>
     <string name="at_reply_grab_window_title">红包后接话时间</string>

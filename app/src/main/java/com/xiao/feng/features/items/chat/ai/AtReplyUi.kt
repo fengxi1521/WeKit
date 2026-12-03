@@ -44,6 +44,7 @@ fun showAtReplyDialog(context: Context) {
         var replyOnName by remember { mutableStateOf(AtReply.replyOnNameMention) }
         var grabOnly by remember { mutableStateOf(AtReply.grabOnly) }
         var grabWindow by remember { mutableIntStateOf(AtReply.grabWindowMinutes) }
+        var nameAliasInput by remember { mutableStateOf(AtReply.nameAliases) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
@@ -94,6 +95,52 @@ fun showAtReplyDialog(context: Context) {
                                     AtReply.replyOnNameMention = it
                                 },
                             )
+                        }
+                        if (replyOnName) {
+                            item {
+                                BaseWidget(
+                                    title = stringResource(R.string.at_reply_name_alias_title),
+                                    description = nameAliasInput.ifBlank {
+                                        stringResource(R.string.at_reply_name_alias_auto)
+                                    },
+                                    onClick = {
+                                        showComposeDialog(context) {
+                                            var draft by remember { mutableStateOf(nameAliasInput) }
+                                            AlertDialogContent(
+                                                title = {
+                                                    Text(stringResource(R.string.at_reply_name_alias_title))
+                                                },
+                                                text = {
+                                                    OutlinedTextField(
+                                                        value = draft,
+                                                        onValueChange = { draft = it },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        supportingText = {
+                                                            Text(
+                                                                stringResource(
+                                                                    R.string.at_reply_name_alias_description,
+                                                                ),
+                                                            )
+                                                        },
+                                                    )
+                                                },
+                                                confirmButton = {
+                                                    Button(onClick = {
+                                                        nameAliasInput = draft
+                                                        AtReply.nameAliases = draft
+                                                        onDismiss()
+                                                    }) { Text(stringResource(R.string.dialog_confirm)) }
+                                                },
+                                                dismissButton = {
+                                                    TextButton(onClick = onDismiss) {
+                                                        Text(stringResource(R.string.dialog_cancel))
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                         }
                         item {
                             SwitchWidget(

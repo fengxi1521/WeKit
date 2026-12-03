@@ -58,6 +58,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_KNOWN_GROUPS_BASELINE = "at_reply_known_groups_baseline_done"
     private const val KEY_REPLY_ON_QUOTE = "at_reply_reply_on_quote"
     private const val KEY_REPLY_ON_NAME = "at_reply_reply_on_name"
+    private const val KEY_NAME_ALIASES = "at_reply_name_aliases"
     private const val KEY_GRAB_ONLY = "at_reply_grab_only"
     private const val KEY_GRAB_WINDOW_MINUTES = "at_reply_grab_window_minutes"
 
@@ -88,6 +89,21 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 群里有人提到我的昵称 (不带 @) 时接话。 */
     var replyOnNameMention: Boolean by prefOption(KEY_REPLY_ON_NAME, true)
+
+    /** 自定义昵称关键词, 逗号/空格/顿号分隔; 命中任意一个就接话。留空时按昵称自动匹配。 */
+    var nameAliases: String by prefOption(KEY_NAME_ALIASES, "")
+
+    private fun nameAliasList(): List<String> =
+        nameAliases.split(',', '，', '、', ' ', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    /** 有自定义关键词时只认关键词, 否则回落到昵称自动匹配 (含四字以内昵称的两字缩写)。 */
+    private fun isNameMentioned(talker: String, content: String): Boolean {
+        val aliases = nameAliasList()
+        if (aliases.isNotEmpty()) return aliases.any { it in content }
+        return AiChat.isNameMentioned(talker, content)
+    }
 
     /** 只在最近抢到过红包的群里接话。 */
     var grabOnly: Boolean by prefOption(KEY_GRAB_ONLY, false)
@@ -206,7 +222,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 val mentioned =
                     AiChat.isMentioningMe(talker, content, values.getAsString("msgSource"))
                 val nameMentioned =
-                    !mentioned && replyOnNameMention && AiChat.isNameMentioned(talker, content)
+                    !mentioned && replyOnNameMention && isNameMentioned(talker, content)
                 when {
                     mentioned -> content
                     nameMentioned -> content
