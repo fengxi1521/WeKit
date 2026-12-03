@@ -231,7 +231,10 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 )
                 // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
                 if (quote.chatusr != self && quote.fromusr != self) return
-                quote.title.trim().ifBlank { quote.content.trim() }
+                val title = quote.title.trim().ifBlank { quote.content.trim() }
+                if (title.isEmpty()) return
+                val quoted = quote.content.trim()
+                if (quoted.isNotEmpty() && quoted != title) "（引用我的消息：$quoted）$title" else title
             }
 
             else -> return
