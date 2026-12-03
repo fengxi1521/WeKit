@@ -8,6 +8,7 @@ import com.xiao.feng.data.KvStore.prefOption
 import com.xiao.feng.features.api.core.WeApi
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.WeDatabaseListenerApi
+import com.xiao.feng.features.api.core.models.MessageInfo
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.utils.TargetProcess
@@ -55,8 +56,12 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_EXCLUDED_TARGETS = "at_reply_excluded_targets"
     private const val KEY_KNOWN_GROUPS = "at_reply_known_groups"
     private const val KEY_KNOWN_GROUPS_BASELINE = "at_reply_known_groups_baseline_done"
+    private const val KEY_REPLY_ON_QUOTE = "at_reply_reply_on_quote"
+    private const val KEY_REPLY_ON_NAME = "at_reply_reply_on_name"
+    private const val KEY_GRAB_ONLY = "at_reply_grab_only"
 
     private const val TEXT_MESSAGE_TYPE = 1
+    private const val QUOTE_MESSAGE_TYPE = 49
     private const val REPLY_DEBOUNCE_MILLIS = 1_500L
     private const val MAX_DEDUP_KEYS = 256
 
@@ -76,6 +81,15 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 加入新的群聊时, 自动把它加进生效群聊列表。列表为空(全部群)时不生效。 */
     var autoAddNewGroups: Boolean by prefOption(KEY_AUTO_ADD_NEW_GROUPS, false)
+
+    /** 有人引用我的消息时接话。 */
+    var replyOnQuote: Boolean by prefOption(KEY_REPLY_ON_QUOTE, true)
+
+    /** 群里有人提到我的昵称 (不带 @) 时接话。 */
+    var replyOnNameMention: Boolean by prefOption(KEY_REPLY_ON_NAME, true)
+
+    /** 只在最近抢到过红包的群里接话。 */
+    var grabOnly: Boolean by prefOption(KEY_GRAB_ONLY, false)
 
     /** 已经见过的群; 用于区分真正的「新群」与宿主对 rcontact 的更新。 */
     private var knownGroups: Set<String> by prefOption(KEY_KNOWN_GROUPS, emptySet<String>())
@@ -165,20 +179,47 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         }
         if (table != "message" || !replyEnabled()) return
         if ((values.getAsInteger("isSend") ?: 0) != 0) return
-        if ((values.getAsInteger("type") ?: return) != TEXT_MESSAGE_TYPE) return
 
+        val type = values.getAsInteger("type") ?: return
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
         if (!isGroupEnabled(talker)) return
+        // 「仅抢红包后接话」: 最近没抢到红包的群直接跳过。
+        if (grabOnly && !RedPacketGrabTracker.hasRecentGrab(talker)) return
 
         val rawContent = values.getAsString("content") ?: return
         val sender = AiChat.groupSenderOf(rawContent)
         if (sender.isBlank() || sender == WeApi.selfWxId) return
 
-        val text = rawContent.stripWxId().trim()
+        val text = when (type) {
+            TEXT_MESSAGE_TYPE -> {
+                val content = rawContent.stripWxId().trim()
+                if (content.isEmpty()) return
+                // 宿主自带的 atuserlist 才是真正被 @ 的名单, 能排除「别人 @ 了昵称相近的成员」。
+                val mentioned =
+                    AiChat.isMentioningMe(talker, content, values.getAsString("msgSource"))
+                val nameMentioned =
+                    !mentioned && replyOnNameMention && AiChat.isNameMentioned(talker, content)
+                when {
+                    mentioned -> AiChat.stripSelfMention(talker, content)
+                    nameMentioned -> content
+                    else -> return
+                }
+            }
+
+            QUOTE_MESSAGE_TYPE -> {
+                if (!replyOnQuote) return
+                val quote = runCatching {
+                    MessageInfo.QuoteMessage(rawContent.stripWxId())
+                }.getOrNull() ?: return
+                // refermsg.chatusr 是被引用消息的发送者; 不是我就说明引用的不是我。
+                if (quote.chatusr != WeApi.selfWxId) return
+                quote.title.trim()
+            }
+
+            else -> return
+        }
         if (text.isEmpty()) return
-        // 宿主自带的 atuserlist 才是真正被 @ 的名单, 能排除「别人 @ 了昵称相近的成员」。
-        if (!AiChat.isMentioningMe(talker, text, values.getAsString("msgSource"))) return
         if (!AiChat.isConfigured()) return
 
         val msgId = values.getAsLong("msgId") ?: 0L

@@ -40,6 +40,9 @@ fun showAtReplyDialog(context: Context) {
         var enabled by remember { mutableStateOf(AtReply.isEnabled) }
         var targets by remember { mutableStateOf(AtReply.targets) }
         var autoAddNewGroups by remember { mutableStateOf(AtReply.autoAddNewGroups) }
+        var replyOnQuote by remember { mutableStateOf(AtReply.replyOnQuote) }
+        var replyOnName by remember { mutableStateOf(AtReply.replyOnNameMention) }
+        var grabOnly by remember { mutableStateOf(AtReply.grabOnly) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
@@ -66,6 +69,39 @@ fun showAtReplyDialog(context: Context) {
                                 onCheckedChange = {
                                     enabled = it
                                     AtReply.applyToggle(it)
+                                },
+                            )
+                        }
+                        item {
+                            SwitchWidget(
+                                title = stringResource(R.string.at_reply_quote_title),
+                                description = stringResource(R.string.at_reply_quote_description),
+                                checked = replyOnQuote,
+                                onCheckedChange = {
+                                    replyOnQuote = it
+                                    AtReply.replyOnQuote = it
+                                },
+                            )
+                        }
+                        item {
+                            SwitchWidget(
+                                title = stringResource(R.string.at_reply_name_title),
+                                description = stringResource(R.string.at_reply_name_description),
+                                checked = replyOnName,
+                                onCheckedChange = {
+                                    replyOnName = it
+                                    AtReply.replyOnNameMention = it
+                                },
+                            )
+                        }
+                        item {
+                            SwitchWidget(
+                                title = stringResource(R.string.at_reply_grab_only_title),
+                                description = stringResource(R.string.at_reply_grab_only_description),
+                                checked = grabOnly,
+                                onCheckedChange = {
+                                    grabOnly = it
+                                    AtReply.grabOnly = it
                                 },
                             )
                         }

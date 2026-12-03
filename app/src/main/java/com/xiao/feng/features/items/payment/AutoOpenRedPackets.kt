@@ -25,6 +25,7 @@ import com.xiao.feng.features.api.core.models.MessageInfo
 import com.xiao.feng.features.api.core.models.MessageType
 import com.xiao.feng.features.api.net.WeNetSceneApi
 import com.xiao.feng.features.items.chat.LocalStickerFiles
+import com.xiao.feng.features.items.chat.ai.RedPacketGrabTracker
 import com.xiao.feng.features.items.payment.RedPacketSettings.ReceiveMode
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
@@ -535,6 +536,7 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         if (amount <= 0) return
 
         RedPacketSettings.recordGrab(amount.toLong())
+        RedPacketGrabTracker.record(info.talker)
         val displayAmount = amount / 100.0
 
         val reply = info.autoReply

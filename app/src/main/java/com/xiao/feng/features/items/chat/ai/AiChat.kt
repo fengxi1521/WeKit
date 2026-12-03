@@ -266,6 +266,16 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     }
 
+    /**
+     * 群里有人提到我的昵称 (不带 @) 时返回 true, 用于「讨论到我」接话。
+     * 只认长度不小于 2 的名字, 避免单字昵称在正常聊天里频繁误触发。
+     */
+    fun isNameMentioned(talker: String, text: String): Boolean {
+        if (!talker.isGroupChatWxId) return false
+        if (WeApi.selfWxId.isBlank()) return false
+        return selfNames(talker).any { it.length >= 2 && it in text }
+    }
+
     /** 群里可能指向「我」的名字: 群昵称 + 微信昵称。 */
     private fun selfNames(talker: String): List<String> = buildList {
         runCatching { WeDatabaseApi.getGroupMemberDisplayName(talker, WeApi.selfWxId) }

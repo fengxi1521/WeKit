@@ -4283,6 +4283,12 @@
     <string name="ai_chat_context_title">上下文條數</string>
     <string name="ai_chat_context_description">每次帶給 DeepSeek 的最近訊息條數</string>
     <string name="ai_chat_reply_delay_title">回覆延遲</string>
+    <string name="at_reply_quote_title">引用接話</string>
+    <string name="at_reply_quote_description">有人引用我的訊息時自動回覆</string>
+    <string name="at_reply_name_title">暱稱接話</string>
+    <string name="at_reply_name_description">群裡提到我的暱稱（不用 @）時自動回覆</string>
+    <string name="at_reply_grab_only_title">僅搶紅包後接話</string>
+    <string name="at_reply_grab_only_description">只在最近 10 分鐘搶到過紅包的群裡接話</string>
     <string name="ai_chat_mention_title">群聊 @ 人</string>
     <string name="ai_chat_mention_description">在群聊回覆時隨機 @ 發言人</string>
     <string name="ai_chat_mention_percent_title">@ 機率</string>
