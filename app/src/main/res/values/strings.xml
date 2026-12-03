@@ -4430,6 +4430,8 @@
     <string name="auto_repeat_threshold_title">Trigger count</string>
     <string name="auto_repeat_threshold_description">Repeat after this many identical messages in a row</string>
     <string name="auto_repeat_threshold_suffix">messages</string>
+    <string name="auto_repeat_threshold_max_title">Random max</string>
+    <string name="auto_repeat_threshold_max_description">Each round picks a count randomly between the trigger count and this max, e.g. 2–5: sometimes repeats after 2, sometimes after 5</string>
     <string name="feature_we_gift_api_name">Gift service</string>
     <string name="feature_we_gift_api_description">Host gift claiming service used by Auto claim gifts</string>
     <string name="feature_auto_grab_gifts_name">Auto claim gifts</string>

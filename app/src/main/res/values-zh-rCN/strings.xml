@@ -4460,6 +4460,8 @@
     <string name="auto_repeat_threshold_title">触发条数</string>
     <string name="auto_repeat_threshold_description">连续相同消息达到该条数后自动复读</string>
     <string name="auto_repeat_threshold_suffix">条</string>
+    <string name="auto_repeat_threshold_max_title">随机上限</string>
+    <string name="auto_repeat_threshold_max_description">每轮在「触发条数」和这个上限之间随机选一个条数再复读，例如 2-5 条：有时 2 条就发，有时 5 条才发</string>
     <string name="feature_we_gift_api_name">礼物领取服务</string>
     <string name="feature_we_gift_api_description">自动抢礼物使用的宿主礼物领取服务</string>
     <string name="feature_auto_grab_gifts_name">自动抢礼物</string>

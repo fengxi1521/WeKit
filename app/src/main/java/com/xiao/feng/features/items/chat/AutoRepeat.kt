@@ -48,6 +48,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 private const val AUTO_REPEAT_DEFAULT_THRESHOLD = 2
 private const val AUTO_REPEAT_MIN_THRESHOLD = 2
@@ -83,6 +84,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val TAG = "AutoRepeat"
     private const val KEY_TARGETS = "auto_repeat_targets"
     private const val KEY_THRESHOLD = "auto_repeat_threshold"
+    private const val KEY_THRESHOLD_MAX = "auto_repeat_threshold_max"
     private const val KEY_MUTED_GROUPS = "auto_repeat_muted_groups"
     private const val KEY_INTERVAL_MINUTES = "auto_repeat_interval_minutes"
     private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
@@ -105,6 +107,12 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** 连续相同消息达到该条数后自动复读。 */
     var repeatThreshold: Int by prefOption(KEY_THRESHOLD, AUTO_REPEAT_DEFAULT_THRESHOLD)
 
+    /**
+     * 随机上限: 每轮连续相同消息在 [repeatThreshold, repeatThresholdMax] 之间随机取一个条数,
+     * 达到后再复读; 等于 [repeatThreshold] 时行为固定。
+     */
+    var repeatThresholdMax: Int by prefOption(KEY_THRESHOLD_MAX, AUTO_REPEAT_DEFAULT_THRESHOLD)
+
     /** 两次自动复读之间的最小间隔(分钟), 避免短时间内连续复读; 0 表示不限制。 */
     var repeatIntervalMinutes: Int by prefOption(
         KEY_INTERVAL_MINUTES,
@@ -126,6 +134,8 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private class ConversationState(
         var lastToken: String = "",
         var count: Int = 0,
+        /** 本轮随机选定的触发条数。 */
+        var targetCount: Int = 0,
         var lastSentAt: Long = 0L,
     )
 
@@ -175,6 +185,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (token.isEmpty()) return
 
         val threshold = repeatThreshold.coerceIn(AUTO_REPEAT_MIN_THRESHOLD, AUTO_REPEAT_MAX_THRESHOLD)
+        val thresholdMax = repeatThresholdMax.coerceIn(threshold, AUTO_REPEAT_MAX_THRESHOLD)
         val cooldownMillis =
             repeatIntervalMinutes.coerceIn(
                 AUTO_REPEAT_MIN_INTERVAL_MINUTES,
@@ -212,12 +223,17 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 state.lastToken = token
                 state.count = 1
             }
+            // 每轮开始时随机挑选本轮需要的条数, 让复读不是每次都固定条数。
+            if (state.targetCount !in threshold..thresholdMax) {
+                state.targetCount = pickTargetCount(threshold, thresholdMax)
+            }
 
             // 命中「不复读关键词」: 按普通消息重置连续计数, 但绝不发出复读。
             if (isExcluded(token, excludeWords, excludeExact)) return@synchronized false
 
-            if (state.count >= threshold && now - state.lastSentAt >= cooldownMillis) {
+            if (state.count >= state.targetCount && now - state.lastSentAt >= cooldownMillis) {
                 state.count = 0
+                state.targetCount = pickTargetCount(threshold, thresholdMax)
                 // 冷却窗口内已经复读过的同一句不再重复发送。
                 val lastAt = lastRepeatedAt["$talker|$token"]
                 if (dedupWindowMillis > 0 && lastAt != null && now - lastAt < dedupWindowMillis) {
@@ -240,7 +256,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             } else {
                 runCatching { WeMessageApi.sendText(talker, token) }.getOrDefault(false)
             }
-            WeLogger.i(TAG, "auto repeat: talker=$talker threshold=$threshold dice=${token == DICE_TOKEN} sent=$sent")
+            WeLogger.i(TAG, "auto repeat: talker=$talker threshold=$threshold-$thresholdMax dice=${token == DICE_TOKEN} sent=$sent")
         }
     }
 
@@ -275,6 +291,9 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         return if (exact) token in words else words.any { it in token }
     }
 
+    private fun pickTargetCount(min: Int, max: Int): Int =
+        if (min >= max) min else Random.nextInt(min, max + 1)
+
     /** 记录本次复读并限制缓存大小, 避免长期运行后无限增长。 */
     private fun rememberRepeated(talker: String, token: String, now: Long) {
         val key = "$talker|$token"
@@ -295,6 +314,17 @@ fun showAutoRepeatDialog(context: Context) {
         var threshold by remember {
             mutableIntStateOf(
                 AutoRepeat.repeatThreshold.coerceIn(AUTO_REPEAT_MIN_THRESHOLD, AUTO_REPEAT_MAX_THRESHOLD)
+            )
+        }
+        var thresholdMax by remember {
+            mutableIntStateOf(
+                AutoRepeat.repeatThresholdMax.coerceIn(
+                    AutoRepeat.repeatThreshold.coerceIn(
+                        AUTO_REPEAT_MIN_THRESHOLD,
+                        AUTO_REPEAT_MAX_THRESHOLD,
+                    ),
+                    AUTO_REPEAT_MAX_THRESHOLD,
+                )
             )
         }
         var interval by remember {
@@ -393,6 +423,26 @@ fun showAutoRepeatDialog(context: Context) {
                             onValueChange = { value ->
                                 threshold = value
                                 AutoRepeat.repeatThreshold = value
+                                if (thresholdMax < value) {
+                                    thresholdMax = value
+                                    AutoRepeat.repeatThresholdMax = value
+                                }
+                            },
+                        )
+                    }
+
+                    BaseItemContainer {
+                        IntNumberPickerWidget(
+                            title = stringResource(R.string.auto_repeat_threshold_max_title),
+                            description = stringResource(R.string.auto_repeat_threshold_max_description),
+                            value = thresholdMax.coerceAtLeast(threshold),
+                            startInt = threshold,
+                            endInt = AUTO_REPEAT_MAX_THRESHOLD,
+                            stepSize = 1,
+                            valueSuffix = stringResource(R.string.auto_repeat_threshold_suffix),
+                            onValueChange = { value ->
+                                thresholdMax = value
+                                AutoRepeat.repeatThresholdMax = value
                             },
                         )
                     }
