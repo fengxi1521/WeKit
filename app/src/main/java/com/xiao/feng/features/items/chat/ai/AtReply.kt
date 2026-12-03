@@ -213,7 +213,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
         val rawContent = values.getAsString("content") ?: return
         val sender = AiChat.groupSenderOf(rawContent)
-        if (sender.isBlank() || sender == WeApi.selfWxId) return
+        if (sender == WeApi.selfWxId) return
+        // 文本消息必须能识别发送者; 引用消息的 content 里不一定带 "wxid:\n" 前缀, 允许为空。
+        if (trigger != ReplyTrigger.QUOTE && sender.isBlank()) return
 
         val msgSource = values.getAsString("msgSource")
         val text = when (trigger) {
@@ -249,8 +251,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 val self = WeApi.selfWxId
                 WeLogger.i(
                     TAG,
-                    "quote msg talker=$talker chatusr=${quote.chatusr} " +
-                        "fromusr=${quote.fromusr} title=${quote.title.take(40)}",
+                    "quote msg talker=$talker sender=$sender self=$self " +
+                        "chatusr=${quote.chatusr} fromusr=${quote.fromusr} " +
+                        "title=${quote.title.take(40)}",
                 )
                 // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
                 if (quote.chatusr != self && quote.fromusr != self) return
@@ -293,8 +296,8 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 WeLogger.w(TAG, "failed to generate reply for $talker", it)
             }.getOrNull() ?: return@launch
 
-            val useQuote =
-                probability >= 100 || (probability > 0 && Random.nextInt(100) < probability)
+            val useQuote = sender.isNotBlank() &&
+                (probability >= 100 || (probability > 0 && Random.nextInt(100) < probability))
             val sent = if (useQuote) {
                 runCatching {
                     AiChat.sendQuotedOrMentioned(talker, sender, msgId, createTime, answer)
