@@ -4494,7 +4494,9 @@
     <string name="at_reply_name_title">Reply when mentioned by name</string>
     <string name="at_reply_name_description">Reply automatically when my nickname appears in the group, even without @</string>
     <string name="at_reply_grab_only_title">Only after red packets</string>
-    <string name="at_reply_grab_only_description">Only reply in groups where I grabbed a red packet in the last 10 minutes</string>
+    <string name="at_reply_grab_only_description">Only reply for a while after grabbing a red packet (duration below)</string>
+    <string name="at_reply_grab_window_title">Reply window after red packet</string>
+    <string name="at_reply_grab_window_description">How long replies stay on after grabbing a red packet</string>
     <string name="at_reply_auto_add_title">Auto-add new groups</string>
     <string name="at_reply_auto_add_description">When you join a new group, add it to the target list automatically. Has no effect while the list is empty (all groups).</string>
     <string name="at_reply_switch_title">Enable mention reply</string>

@@ -9,18 +9,15 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object RedPacketGrabTracker {
 
-    /** 抢到红包后的有效窗口: 10 分钟。 */
-    private const val WINDOW_MILLIS = 10 * 60 * 1000L
-
     private val lastGrabAt = ConcurrentHashMap<String, Long>()
 
     fun record(talker: String) {
         if (talker.isNotEmpty()) lastGrabAt[talker] = System.currentTimeMillis()
     }
 
-    fun hasRecentGrab(talker: String): Boolean {
+    fun hasRecentGrab(talker: String, windowMillis: Long): Boolean {
         val at = lastGrabAt[talker] ?: return false
-        if (System.currentTimeMillis() - at > WINDOW_MILLIS) {
+        if (System.currentTimeMillis() - at > windowMillis) {
             lastGrabAt.remove(talker)
             return false
         }

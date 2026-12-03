@@ -59,6 +59,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_REPLY_ON_QUOTE = "at_reply_reply_on_quote"
     private const val KEY_REPLY_ON_NAME = "at_reply_reply_on_name"
     private const val KEY_GRAB_ONLY = "at_reply_grab_only"
+    private const val KEY_GRAB_WINDOW_MINUTES = "at_reply_grab_window_minutes"
 
     private const val TEXT_MESSAGE_TYPE = 1
     private const val QUOTE_MESSAGE_TYPE = 49
@@ -90,6 +91,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 只在最近抢到过红包的群里接话。 */
     var grabOnly: Boolean by prefOption(KEY_GRAB_ONLY, false)
+
+    /** 抢到红包后继续接话的时长 (分钟)。 */
+    var grabWindowMinutes: Int by prefOption(KEY_GRAB_WINDOW_MINUTES, 10)
 
     /** 已经见过的群; 用于区分真正的「新群」与宿主对 rcontact 的更新。 */
     private var knownGroups: Set<String> by prefOption(KEY_KNOWN_GROUPS, emptySet<String>())
@@ -184,8 +188,11 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
         if (!isGroupEnabled(talker)) return
-        // 「仅抢红包后接话」: 最近没抢到红包的群直接跳过。
-        if (grabOnly && !RedPacketGrabTracker.hasRecentGrab(talker)) return
+        // 「仅抢红包后接话」: 抢到红包后的一段可配置时间内才接话。
+        if (grabOnly) {
+            val window = grabWindowMinutes.coerceIn(1, 60) * 60_000L
+            if (!RedPacketGrabTracker.hasRecentGrab(talker, window)) return
+        }
 
         val rawContent = values.getAsString("content") ?: return
         val sender = AiChat.groupSenderOf(rawContent)

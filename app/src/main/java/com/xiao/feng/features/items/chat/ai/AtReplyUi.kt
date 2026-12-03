@@ -43,6 +43,7 @@ fun showAtReplyDialog(context: Context) {
         var replyOnQuote by remember { mutableStateOf(AtReply.replyOnQuote) }
         var replyOnName by remember { mutableStateOf(AtReply.replyOnNameMention) }
         var grabOnly by remember { mutableStateOf(AtReply.grabOnly) }
+        var grabWindow by remember { mutableIntStateOf(AtReply.grabWindowMinutes) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
@@ -104,6 +105,25 @@ fun showAtReplyDialog(context: Context) {
                                     AtReply.grabOnly = it
                                 },
                             )
+                        }
+                        if (grabOnly) {
+                            item {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(R.string.at_reply_grab_window_title),
+                                        description = stringResource(R.string.at_reply_grab_window_description),
+                                        value = grabWindow,
+                                        startInt = 1,
+                                        endInt = 60,
+                                        stepSize = 1,
+                                        valueSuffix = "min",
+                                        onValueChange = {
+                                            grabWindow = it
+                                            AtReply.grabWindowMinutes = it
+                                        },
+                                    )
+                                }
+                            }
                         }
                         item {
                             SwitchWidget(

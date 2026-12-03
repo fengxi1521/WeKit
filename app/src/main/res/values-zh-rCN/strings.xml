@@ -4524,7 +4524,9 @@
     <string name="at_reply_name_title">昵称接话</string>
     <string name="at_reply_name_description">群里提到我的昵称（不用 @）时自动回复</string>
     <string name="at_reply_grab_only_title">仅抢红包后接话</string>
-    <string name="at_reply_grab_only_description">只在最近 10 分钟抢到过红包的群里接话</string>
+    <string name="at_reply_grab_only_description">只在抢到红包后的一段时间内接话（时长见下）</string>
+    <string name="at_reply_grab_window_title">红包后接话时间</string>
+    <string name="at_reply_grab_window_description">抢到红包后继续接话的时长</string>
     <string name="at_reply_auto_add_title">新群自动加入</string>
     <string name="at_reply_auto_add_description">加入新的群聊后自动加入生效列表；生效群聊为空（全部群）时不生效</string>
     <string name="at_reply_switch_title">启用艾特回复</string>
