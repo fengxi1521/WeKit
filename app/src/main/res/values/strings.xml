@@ -4496,6 +4496,10 @@
 
     <string name="feature_at_reply_name">Mention reply</string>
     <string name="feature_at_reply_description">When someone @s me, quotes my message, or mentions my nickname in a group, reply with AI</string>
+    <string name="feature_quote_reply_name">Quote reply</string>
+    <string name="feature_quote_reply_description">When someone quotes my message, reply with AI</string>
+    <string name="feature_name_reply_name">Nickname reply</string>
+    <string name="feature_name_reply_description">When my nickname is mentioned, reply with AI</string>
     <string name="at_reply_quote_title">Reply to quotes</string>
     <string name="at_reply_quote_description">Reply automatically when someone quotes my message</string>
     <string name="at_reply_name_title">Reply when mentioned by name</string>

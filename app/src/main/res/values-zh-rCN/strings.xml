@@ -4526,6 +4526,10 @@
 
     <string name="feature_at_reply_name">艾特回复</string>
     <string name="feature_at_reply_description">群聊里有人 @ 我、引用我的消息或提到我的昵称时，用 AI 按对方说的话回复一条</string>
+    <string name="feature_quote_reply_name">引用回复</string>
+    <string name="feature_quote_reply_description">有人引用我的消息时，用 AI 接话</string>
+    <string name="feature_name_reply_name">昵称回复</string>
+    <string name="feature_name_reply_description">群里提到我的昵称时，用 AI 接话</string>
     <string name="at_reply_quote_title">引用接话</string>
     <string name="at_reply_quote_description">有人引用我的消息时自动回复</string>
     <string name="at_reply_name_title">昵称接话</string>

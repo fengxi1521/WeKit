@@ -40,11 +40,6 @@ fun showAtReplyDialog(context: Context) {
         var enabled by remember { mutableStateOf(AtReply.isEnabled) }
         var targets by remember { mutableStateOf(AtReply.targets) }
         var autoAddNewGroups by remember { mutableStateOf(AtReply.autoAddNewGroups) }
-        var replyOnQuote by remember { mutableStateOf(AtReply.replyOnQuote) }
-        var replyOnName by remember { mutableStateOf(AtReply.replyOnNameMention) }
-        var nameAliasInput by remember { mutableStateOf(AtReply.nameAliases) }
-        var quoteGrabOnly by remember { mutableStateOf(AtReply.quoteGrabOnly) }
-        var nameGrabOnly by remember { mutableStateOf(AtReply.nameGrabOnly) }
         var quoteSource by remember { mutableStateOf(AtReply.quoteSource) }
         var quoteProbabilityInput by remember { mutableIntStateOf(AtReply.quoteProbability) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
@@ -75,98 +70,6 @@ fun showAtReplyDialog(context: Context) {
                                     AtReply.applyToggle(it)
                                 },
                             )
-                        }
-                        item {
-                            SwitchWidget(
-                                title = stringResource(R.string.at_reply_quote_title),
-                                description = stringResource(R.string.at_reply_quote_description),
-                                checked = replyOnQuote,
-                                onCheckedChange = {
-                                    replyOnQuote = it
-                                    AtReply.replyOnQuote = it
-                                },
-                            )
-                        }
-                        if (replyOnQuote) {
-                            item {
-                                SwitchWidget(
-                                    title = stringResource(R.string.at_reply_trigger_grab_only_title),
-                                    description = stringResource(R.string.at_reply_trigger_grab_only_description),
-                                    checked = quoteGrabOnly,
-                                    onCheckedChange = {
-                                        quoteGrabOnly = it
-                                        AtReply.quoteGrabOnly = it
-                                    },
-                                )
-                            }
-                        }
-                        item {
-                            SwitchWidget(
-                                title = stringResource(R.string.at_reply_name_title),
-                                description = stringResource(R.string.at_reply_name_description),
-                                checked = replyOnName,
-                                onCheckedChange = {
-                                    replyOnName = it
-                                    AtReply.replyOnNameMention = it
-                                },
-                            )
-                        }
-                        if (replyOnName) {
-                            item {
-                                BaseWidget(
-                                    title = stringResource(R.string.at_reply_name_alias_title),
-                                    description = nameAliasInput.ifBlank {
-                                        stringResource(R.string.at_reply_name_alias_auto)
-                                    },
-                                    onClick = {
-                                        showComposeDialog(context) {
-                                            var draft by remember { mutableStateOf(nameAliasInput) }
-                                            AlertDialogContent(
-                                                title = {
-                                                    Text(stringResource(R.string.at_reply_name_alias_title))
-                                                },
-                                                text = {
-                                                    OutlinedTextField(
-                                                        value = draft,
-                                                        onValueChange = { draft = it },
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        supportingText = {
-                                                            Text(
-                                                                stringResource(
-                                                                    R.string.at_reply_name_alias_description,
-                                                                ),
-                                                            )
-                                                        },
-                                                    )
-                                                },
-                                                confirmButton = {
-                                                    Button(onClick = {
-                                                        nameAliasInput = draft
-                                                        AtReply.nameAliases = draft
-                                                        onDismiss()
-                                                    }) { Text(stringResource(R.string.dialog_confirm)) }
-                                                },
-                                                dismissButton = {
-                                                    TextButton(onClick = onDismiss) {
-                                                        Text(stringResource(R.string.dialog_cancel))
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                            item {
-                                SwitchWidget(
-                                    title = stringResource(R.string.at_reply_trigger_grab_only_title),
-                                    description = stringResource(R.string.at_reply_trigger_grab_only_description),
-                                    checked = nameGrabOnly,
-                                    onCheckedChange = {
-                                        nameGrabOnly = it
-                                        AtReply.nameGrabOnly = it
-                                    },
-                                )
-                            }
                         }
                         item {
                             SwitchWidget(

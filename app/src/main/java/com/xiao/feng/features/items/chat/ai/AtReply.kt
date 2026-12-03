@@ -28,6 +28,9 @@ import kotlinx.coroutines.runBlocking
 import java.util.LinkedHashMap
 import kotlin.random.Random
 
+/** AI 接话的三种触发; 各自是独立功能, 共用「艾特回复」里的 API 和人设。 */
+enum class ReplyTrigger { AT, QUOTE, NAME }
+
 /**
  * 群聊里有人 @ 我 时, 用「AI 聊天」的模型配置按对方说的话回一条。
  *
@@ -59,11 +62,6 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_EXCLUDED_TARGETS = "at_reply_excluded_targets"
     private const val KEY_KNOWN_GROUPS = "at_reply_known_groups"
     private const val KEY_KNOWN_GROUPS_BASELINE = "at_reply_known_groups_baseline_done"
-    private const val KEY_REPLY_ON_QUOTE = "at_reply_reply_on_quote"
-    private const val KEY_REPLY_ON_NAME = "at_reply_reply_on_name"
-    private const val KEY_NAME_ALIASES = "at_reply_name_aliases"
-    private const val KEY_QUOTE_GRAB_ONLY = "at_reply_quote_grab_only"
-    private const val KEY_NAME_GRAB_ONLY = "at_reply_name_grab_only"
     private const val KEY_QUOTE_SOURCE = "at_reply_quote_source"
     private const val KEY_QUOTE_PROBABILITY = "at_reply_quote_probability"
 
@@ -89,43 +87,16 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** 加入新的群聊时, 自动把它加进生效群聊列表。列表为空(全部群)时不生效。 */
     var autoAddNewGroups: Boolean by prefOption(KEY_AUTO_ADD_NEW_GROUPS, false)
 
-    /** 有人引用我的消息时接话。 */
-    var replyOnQuote: Boolean by prefOption(KEY_REPLY_ON_QUOTE, true)
-
-    /** 群里有人提到我的昵称 (不带 @) 时接话。 */
-    var replyOnNameMention: Boolean by prefOption(KEY_REPLY_ON_NAME, true)
-
-    /** 自定义昵称关键词, 逗号/空格/顿号分隔; 命中任意一个就接话。留空时按昵称自动匹配。 */
-    var nameAliases: String by prefOption(KEY_NAME_ALIASES, "")
-
-    /** 引用接话是否只在抢到红包后生效。 */
-    var quoteGrabOnly: Boolean by prefOption(KEY_QUOTE_GRAB_ONLY, false)
-
-    /** 昵称接话是否只在抢到红包后生效。 */
-    var nameGrabOnly: Boolean by prefOption(KEY_NAME_GRAB_ONLY, false)
-
-    /** 回复时是否引用对方消息。 */
+    /** @ 回复是否引用对方消息。 */
     var quoteSource: Boolean by prefOption(KEY_QUOTE_SOURCE, true)
 
-    /** 引用对方消息的概率 (0-100); 其余情况直接发送。 */
+    /** @ 回复引用对方消息的概率 (0-100); 其余情况直接发送。 */
     var quoteProbability: Int by prefOption(KEY_QUOTE_PROBABILITY, 100)
 
     /** 该群是否在抢到红包后的有效时间内。 */
     private fun grabbedRecently(talker: String): Boolean {
         val window = RedPacketSettings.aiReplyWindowMinutes.coerceIn(1, 60) * 60_000L
         return RedPacketGrabTracker.hasRecentGrab(talker, window)
-    }
-
-    private fun nameAliasList(): List<String> =
-        nameAliases.split(',', '，', '、', ' ', '\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-
-    /** 有自定义关键词时只认关键词, 否则回落到昵称自动匹配 (含四字以内昵称的两字缩写)。 */
-    private fun isNameMentioned(talker: String, content: String): Boolean {
-        val aliases = nameAliasList()
-        if (aliases.isNotEmpty()) return aliases.any { it in content }
-        return AiChat.isNameMentioned(talker, content)
     }
 
     /** 已经见过的群; 用于区分真正的「新群」与宿主对 rcontact 的更新。 */
@@ -210,11 +181,19 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     }
 
     override fun onInsert(table: String, values: ContentValues) {
+        handleInsertFor(ReplyTrigger.AT, table, values)
+    }
+
+    /**
+     * 艾特回复 / 引用回复 / 昵称回复共用的入库处理。
+     * 每个触发只认自己的消息特征, 保证同一条消息最多被回复一次。
+     */
+    fun handleInsertFor(trigger: ReplyTrigger, table: String, values: ContentValues) {
         if (table == "rcontact") {
-            handleNewContact(values)
+            if (trigger == ReplyTrigger.AT) handleNewContact(values)
             return
         }
-        if (table != "message" || !replyEnabled()) return
+        if (table != "message" || !triggerEnabled(trigger)) return
         if ((values.getAsInteger("isSend") ?: 0) != 0) return
 
         val type = values.getAsInteger("type") ?: return
@@ -226,26 +205,30 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val sender = AiChat.groupSenderOf(rawContent)
         if (sender.isBlank() || sender == WeApi.selfWxId) return
 
-        val text = when (type) {
-            TEXT_MESSAGE_TYPE -> {
+        val msgSource = values.getAsString("msgSource")
+        val text = when (trigger) {
+            ReplyTrigger.AT -> {
+                if (type != TEXT_MESSAGE_TYPE) return
                 val content = rawContent.stripWxId().trim()
                 if (content.isEmpty()) return
                 // 宿主自带的 atuserlist 才是真正被 @ 的名单, 能排除「别人 @ 了昵称相近的成员」。
-                val mentioned =
-                    AiChat.isMentioningMe(talker, content, values.getAsString("msgSource"))
-                val nameMentioned =
-                    !mentioned && replyOnNameMention && isNameMentioned(talker, content)
-                // 昵称接话可以单独要求「抢到红包后才回复」, 不影响 @ 回复。
-                if (nameMentioned && nameGrabOnly && !grabbedRecently(talker)) return
-                when {
-                    mentioned -> content
-                    nameMentioned -> content
-                    else -> return
-                }
+                if (!AiChat.isMentioningMe(talker, content, msgSource)) return
+                content
             }
 
-            QUOTE_MESSAGE_TYPE -> {
-                if (!replyOnQuote) return
+            ReplyTrigger.NAME -> {
+                if (type != TEXT_MESSAGE_TYPE) return
+                val content = rawContent.stripWxId().trim()
+                if (content.isEmpty()) return
+                // 已经 @ 我的消息交给「艾特回复」, 两个功能不抢同一条消息。
+                if (AiChat.isMentioningMe(talker, content, msgSource)) return
+                if (!NameReply.isNameMentioned(talker, content)) return
+                if (NameReply.grabOnly && !grabbedRecently(talker)) return
+                content
+            }
+
+            ReplyTrigger.QUOTE -> {
+                if (type != QUOTE_MESSAGE_TYPE) return
                 val quote = runCatching {
                     MessageInfo.QuoteMessage(rawContent.stripWxId())
                 }.getOrNull()
@@ -261,15 +244,12 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 )
                 // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
                 if (quote.chatusr != self && quote.fromusr != self) return
-                // 引用接话可以单独要求「抢到红包后才回复」。
-                if (quoteGrabOnly && !grabbedRecently(talker)) return
+                if (QuoteReply.grabOnly && !grabbedRecently(talker)) return
                 val title = quote.title.trim().ifBlank { quote.content.trim() }
                 if (title.isEmpty()) return
                 val quoted = quote.content.trim()
                 if (quoted.isNotEmpty() && quoted != title) "（引用我的消息：$quoted）$title" else title
             }
-
-            else -> return
         }
         if (text.isEmpty()) return
         if (!AiChat.isConfigured()) return
@@ -279,16 +259,32 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val key = "$talker|$msgId|$createTime|$text"
         if (!markDedup(key)) return
 
+        val delaySeconds = when (trigger) {
+            ReplyTrigger.AT -> replyDelaySeconds
+            ReplyTrigger.QUOTE -> QuoteReply.replyDelaySeconds
+            ReplyTrigger.NAME -> NameReply.replyDelaySeconds
+        }
+        val context = when (trigger) {
+            ReplyTrigger.AT -> contextCount
+            ReplyTrigger.QUOTE -> QuoteReply.contextCount
+            ReplyTrigger.NAME -> NameReply.contextCount
+        }
+        val probability = when (trigger) {
+            ReplyTrigger.AT -> if (quoteSource) quoteProbability else 0
+            ReplyTrigger.QUOTE -> QuoteReply.quoteProbability
+            ReplyTrigger.NAME -> NameReply.quoteProbability
+        }
+
         scope.launch {
-            delay(REPLY_DEBOUNCE_MILLIS + replyDelaySeconds.coerceAtLeast(0) * 1000L)
+            delay(REPLY_DEBOUNCE_MILLIS + delaySeconds.coerceAtLeast(0) * 1000L)
             val answer = runCatching {
-                AiChat.requestReplyFor(talker, sender, text, persona, contextCount.coerceIn(0, 50))
+                AiChat.requestReplyFor(talker, sender, text, persona, context.coerceIn(0, 50))
             }.onFailure {
                 WeLogger.w(TAG, "failed to generate reply for $talker", it)
             }.getOrNull() ?: return@launch
 
-            val useQuote = quoteSource &&
-                (quoteProbability >= 100 || Random.nextInt(100) < quoteProbability)
+            val useQuote =
+                probability >= 100 || (probability > 0 && Random.nextInt(100) < probability)
             val sent = if (useQuote) {
                 runCatching {
                     AiChat.sendQuotedOrMentioned(talker, sender, msgId, createTime, answer)
@@ -296,8 +292,17 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             } else {
                 runCatching { WeMessageApi.sendText(talker, answer) }.getOrDefault(false)
             }
-            WeLogger.i(TAG, "at reply talker=$talker sender=$sender quoted=$useQuote sent=$sent")
+            WeLogger.i(
+                TAG,
+                "reply trigger=$trigger talker=$talker sender=$sender quoted=$useQuote sent=$sent",
+            )
         }
+    }
+
+    private fun triggerEnabled(trigger: ReplyTrigger): Boolean = when (trigger) {
+        ReplyTrigger.AT -> replyEnabled()
+        ReplyTrigger.QUOTE -> QuoteReply.featureEnabled()
+        ReplyTrigger.NAME -> NameReply.featureEnabled()
     }
 
     /**
