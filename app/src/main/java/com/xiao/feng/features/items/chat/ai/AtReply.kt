@@ -209,11 +209,13 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val type = values.getAsInteger("type") ?: return
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
-        if (!isTriggerGroupEnabled(trigger, talker)) {
-            if (trigger == ReplyTrigger.QUOTE &&
-                (values.getAsInteger("type") ?: 0) == QUOTE_MESSAGE_TYPE
-            ) {
-                WeLogger.i(TAG, "quote ignored: group not enabled talker=$talker")
+        if (!isGroupEnabled(talker)) {
+            if (trigger == ReplyTrigger.QUOTE) {
+                WeLogger.i(
+                    TAG,
+                    "quote ignored: group not enabled talker=$talker " +
+                        "targets=${targets.size} excluded=${talker in excludedTargets}",
+                )
             }
             return
         }
@@ -331,14 +333,6 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         ReplyTrigger.QUOTE -> QuoteReply.featureEnabled()
         ReplyTrigger.NAME -> NameReply.featureEnabled()
     }
-
-    /** 各触发用各自的生效群聊; 艾特回复沿用集中选择, 引用/昵称默认全部群聊。 */
-    private fun isTriggerGroupEnabled(trigger: ReplyTrigger, talker: String): Boolean =
-        when (trigger) {
-            ReplyTrigger.AT -> isGroupEnabled(talker)
-            ReplyTrigger.QUOTE -> QuoteReply.isGroupEnabled(talker)
-            ReplyTrigger.NAME -> NameReply.isGroupEnabled(talker)
-        }
 
     /**
      * 新加入的群聊会以一条 rcontact 记录出现。只在已经选了生效群聊(非全部)时才追加,
