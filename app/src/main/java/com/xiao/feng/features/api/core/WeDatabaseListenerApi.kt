@@ -122,12 +122,14 @@ object WeDatabaseListenerApi : ApiFeature() {
                     // 诊断: 记录应用消息 (含引用) 的入库, 用于确认引用消息是否进入当前进程。
                     if (table == "message") {
                         val type = values.getAsInteger("type") ?: -1
-                        if (type == 49) {
+                        val content = values.getAsString("content")
+                        val hasRefer = content?.contains("<refermsg") == true
+                        if (type == 49 || hasRefer) {
                             WeLogger.i(
                                 "MessageInsert",
                                 "appmsg type=$type talker=${values.getAsString("talker")} " +
                                     "isSend=${values.getAsInteger("isSend")} " +
-                                    "hasRefer=${values.getAsString("content")?.contains("refermsg") == true} " +
+                                    "hasRefer=$hasRefer " +
                                     "process=${TargetProcesses.currentType}",
                             )
                         }

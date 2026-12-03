@@ -194,13 +194,16 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             return
         }
         if (table != "message") return
-        if (trigger == ReplyTrigger.QUOTE &&
+        val earlyContent = values.getAsString("content").orEmpty()
+        // 不同版本对引用消息的 type 标记不一致, 以正文里的 <refermsg> 为准。
+        val looksQuote = earlyContent.contains("<refermsg") ||
             (values.getAsInteger("type") ?: 0) == QUOTE_MESSAGE_TYPE
-        ) {
+        if (trigger == ReplyTrigger.QUOTE && looksQuote) {
             WeLogger.i(
                 TAG,
                 "quote insert seen enabled=${triggerEnabled(trigger)} " +
-                    "talker=${values.getAsString("talker")}",
+                    "talker=${values.getAsString("talker")} " +
+                    "type=${values.getAsInteger("type")} refers=${earlyContent.contains("<refermsg")}",
             )
         }
         if (!triggerEnabled(trigger)) return
@@ -210,7 +213,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
         if (!isGroupEnabled(talker)) {
-            if (trigger == ReplyTrigger.QUOTE) {
+            if (trigger == ReplyTrigger.QUOTE && looksQuote) {
                 WeLogger.i(
                     TAG,
                     "quote ignored: group not enabled talker=$talker " +
@@ -249,7 +252,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             }
 
             ReplyTrigger.QUOTE -> {
-                if (type != QUOTE_MESSAGE_TYPE) return
+                if (!looksQuote) return
                 // QuoteMessage 的字段是懒解析, 缺字段时会在 getter 里抛 NPE,
                 // 因此一次性读完并整体兜住, 避免异常打断其他功能的入库监听。
                 var chatusr = ""
