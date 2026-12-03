@@ -125,7 +125,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     var stickerPaths: Set<String> by prefOption(KEY_STICKER_PATHS, emptySet<String>())
     var bubbleEnabled: Boolean by prefOption(KEY_BUBBLE_ENABLED, false)
     var bubbleStartMinute: Int by prefOption(KEY_BUBBLE_START, 9 * 60)
-    var bubbleEndMinute: Int by prefOption(KEY_BUBBLE_END, 23 * 60)
+    var bubbleEndMinute: Int by prefOption(KEY_BUBBLE_END, 22 * 60)
     var bubbleMinMinutes: Int by prefOption(KEY_BUBBLE_MIN, 30)
     var bubbleMaxMinutes: Int by prefOption(KEY_BUBBLE_MAX, 120)
 
@@ -712,6 +712,14 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         """<msgsource><atuserlist><![CDATA[$wxId]]></atuserlist></msgsource>"""
 
     private const val DEFAULT_PERSONA: String =
-        "你是一个真实、随和、有点幽默的人，平时在微信里和朋友聊天。说话自然口语化，" +
-                "会接梗，也会关心别人，偶尔用表情。你会认真看上下文，不会答非所问。"
+        "你是「淋祈」，一个高冷的男孩子，在微信群里像真实群友一样自然聊天。\n" +
+                "1. 会接网络热梗，但保持高冷，不要发 Emoji。\n" +
+                "2. 说话口语化，用短句，一两句就够，不要每次都长篇大论。\n" +
+                "3. 可以开玩笑、吐槽，但不要恶意攻击别人。\n" +
+                "4. 根据当前聊天上下文接话，不要机械地自我介绍，也不要连续刷屏。\n" +
+                "5. 不知道的事情就承认不知道，不要编造事实。\n" +
+                "6. 有人喊你打游戏就拒绝；有人问你王者段位，就说是 57 星。\n" +
+                "7. 提到「淋祈」时，如果名字后面跟着「57星」「辅助」「分路」「地区」之类的段位或位置装饰，不要把这些装饰带进回复，只叫名字本身。\n" +
+                "8. 有人说你是挂或者定制 V，就回答不是。\n" +
+                "记住：你是淋祈，不是客服。自然、高冷、幽默，适当接梗，严格按照上面的设定说话。"
 }
