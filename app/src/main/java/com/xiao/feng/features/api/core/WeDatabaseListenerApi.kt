@@ -2,7 +2,6 @@ package com.xiao.feng.features.api.core
 
 import android.annotation.SuppressLint
 import android.content.ContentValues
-import com.tencent.wcdb.database.SQLiteDatabase
 import dev.ujhhgtg.reflekt.reflekt
 import dev.ujhhgtg.reflekt.utils.toClass
 import com.xiao.feng.R
@@ -110,39 +109,54 @@ object WeDatabaseListenerApi : ApiFeature() {
     // ==================== Insert Hook ====================
 
     private fun hookDatabaseInsert() {
-        SQLiteDatabase::class.reflekt()
+        hookInsertOn("com.tencent.wcdb.database.SQLiteDatabase")
+        // 部分版本的消息(尤其 appmsg/引用)走 compat 实现, 两个类都挂上; 重复分发由各功能自己去重。
+        runCatching { hookInsertOn("com.tencent.wcdb.compat.SQLiteDatabase") }
+            .onFailure { WeLogger.w(TAG, "compat insert hook failed", it) }
+    }
+
+    private fun hookInsertOn(className: String) {
+        className.toClass().reflekt()
             .firstMethod {
                 name = "insertWithOnConflict"
                 parameters(String::class, String::class, ContentValues::class, Int::class)
             }.hookAfter {
-                try {
-                    val table = args[0] as String
-                    val values = args[2] as ContentValues
+                val table = args[0] as String
+                val values = args[2] as ContentValues
+                dispatchInsert(table, values, args, result)
+            }
+    }
 
-                    // 诊断: 记录应用消息 (含引用) 的入库, 用于确认引用消息是否进入当前进程。
-                    if (table == "message") {
-                        val type = values.getAsInteger("type") ?: -1
-                        val content = values.getAsString("content")
-                        val hasRefer = content?.contains("<refermsg") == true
-                        if (type == 49 || hasRefer) {
-                            WeLogger.i(
-                                "MessageInsert",
-                                "appmsg type=$type talker=${values.getAsString("talker")} " +
-                                    "isSend=${values.getAsInteger("isSend")} " +
-                                    "hasRefer=$hasRefer " +
-                                    "process=${TargetProcesses.currentType}",
-                            )
-                        }
-                    }
-
-                    if (insertListeners.isEmpty()) return@hookAfter
-
-                    logWithStack("Insert", table, args, result)
-                    insertListeners.forEach { it.onInsert(table, values) }
-                } catch (e: Throwable) {
-                    WeLogger.e(TAG, "Insert dispatch failed", e)
+    private fun dispatchInsert(
+        table: String,
+        values: ContentValues,
+        args: Array<Any?>,
+        result: Any?,
+    ) {
+        try {
+            // 诊断: 记录应用消息 (含引用) 的入库, 用于确认引用消息是否进入当前进程。
+            if (table == "message") {
+                val type = values.getAsInteger("type") ?: -1
+                val content = values.getAsString("content")
+                val hasRefer = content?.contains("<refermsg") == true
+                if (type == 49 || hasRefer) {
+                    WeLogger.i(
+                        "MessageInsert",
+                        "appmsg type=$type talker=${values.getAsString("talker")} " +
+                            "isSend=${values.getAsInteger("isSend")} " +
+                            "hasRefer=$hasRefer " +
+                            "process=${TargetProcesses.currentType}",
+                    )
                 }
             }
+
+            if (insertListeners.isEmpty()) return
+
+            logWithStack("Insert", table, args, result)
+            insertListeners.forEach { it.onInsert(table, values) }
+        } catch (e: Throwable) {
+            WeLogger.e(TAG, "Insert dispatch failed", e)
+        }
     }
 
     // ==================== Update Hook ====================
