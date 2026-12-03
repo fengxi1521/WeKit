@@ -209,7 +209,12 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val type = values.getAsInteger("type") ?: return
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
-        if (!isGroupEnabled(talker)) return
+        if (!isGroupEnabled(talker)) {
+            if (trigger == ReplyTrigger.QUOTE) {
+                WeLogger.i(TAG, "quote ignored: group not enabled talker=$talker")
+            }
+            return
+        }
 
         val rawContent = values.getAsString("content") ?: return
         val sender = AiChat.groupSenderOf(rawContent)
