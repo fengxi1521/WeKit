@@ -246,10 +246,20 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
             ReplyTrigger.QUOTE -> {
                 if (type != QUOTE_MESSAGE_TYPE) return
-                val quote = runCatching {
-                    MessageInfo.QuoteMessage(rawContent.stripWxId())
-                }.getOrNull()
-                if (quote == null) {
+                // QuoteMessage 的字段是懒解析, 缺字段时会在 getter 里抛 NPE,
+                // 因此一次性读完并整体兜住, 避免异常打断其他功能的入库监听。
+                var chatusr = ""
+                var fromusr = ""
+                var title = ""
+                var quoted = ""
+                val parsed = runCatching {
+                    val quote = MessageInfo.QuoteMessage(rawContent.stripWxId())
+                    chatusr = quote.chatusr
+                    fromusr = quote.fromusr
+                    title = quote.title.trim().ifBlank { quote.content.trim() }
+                    quoted = quote.content.trim()
+                }.isSuccess
+                if (!parsed) {
                     WeLogger.w(TAG, "quote parse failed talker=$talker")
                     return
                 }
@@ -257,15 +267,12 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 WeLogger.i(
                     TAG,
                     "quote msg talker=$talker sender=$sender self=$self " +
-                        "chatusr=${quote.chatusr} fromusr=${quote.fromusr} " +
-                        "title=${quote.title.take(40)}",
+                        "chatusr=$chatusr fromusr=$fromusr title=${title.take(40)}",
                 )
                 // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
-                if (quote.chatusr != self && quote.fromusr != self) return
+                if (chatusr != self && fromusr != self) return
                 if (QuoteReply.grabOnly && !grabbedRecently(talker)) return
-                val title = quote.title.trim().ifBlank { quote.content.trim() }
                 if (title.isEmpty()) return
-                val quoted = quote.content.trim()
                 if (quoted.isNotEmpty() && quoted != title) "（引用我的消息：$quoted）$title" else title
             }
         }
