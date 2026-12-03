@@ -4495,7 +4495,7 @@
     <string name="emoji_files_dialog_title">Choose stickers</string>
 
     <string name="feature_at_reply_name">Mention reply</string>
-    <string name="feature_at_reply_description">When someone @s me, quotes my message, or mentions my nickname in a group, reply with AI</string>
+    <string name="feature_at_reply_description">When someone @s me in a group, reply with AI</string>
     <string name="feature_quote_reply_name">Quote reply</string>
     <string name="feature_quote_reply_description">When someone quotes my message, reply with AI</string>
     <string name="feature_name_reply_name">Nickname reply</string>

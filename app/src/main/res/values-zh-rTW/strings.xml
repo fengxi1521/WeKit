@@ -4416,7 +4416,7 @@
     <string name="chat_relation_empty_groups">你和 TA 沒有共同群聊</string>
     <string name="chat_relation_loading">正在讀取…</string>
     <string name="feature_at_reply_name">艾特回復</string>
-    <string name="feature_at_reply_description">群聊裡有人 @ 我、引用我的訊息或提到我的暱稱時，用 AI 按對方說的話回覆一條</string>
+    <string name="feature_at_reply_description">群聊裡有人 @ 我 時，用 AI 按對方說的話回覆一條</string>
     <string name="feature_quote_reply_name">引用回復</string>
     <string name="feature_quote_reply_description">有人引用我的訊息時，用 AI 接話</string>
     <string name="feature_name_reply_name">暱稱回復</string>
