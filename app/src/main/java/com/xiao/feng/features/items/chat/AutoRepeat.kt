@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -315,7 +317,7 @@ fun showAutoRepeatDialog(context: Context) {
             modifier = Modifier.fillMaxWidth(),
             title = { Text(stringResource(R.string.feature_auto_repeat_name)) },
             text = {
-                DefaultColumn {
+                DefaultColumn(Modifier.verticalScroll(rememberScrollState())) {
                     BaseItemContainer {
                         SwitchWidget(
                             title = stringResource(R.string.feature_auto_repeat_name),
