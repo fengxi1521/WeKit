@@ -47,6 +47,10 @@ object QuoteReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     fun featureEnabled(): Boolean = KvStore.getBoolOrDef(technicalId, defaultEnabled)
 
+    init {
+        WeLogger.i("QuoteReply", "feature object initialized")
+    }
+
     override fun onEnable() {
         WeDatabaseListenerApi.addListener(this)
         WeLogger.i("QuoteReply", "listener enabled")

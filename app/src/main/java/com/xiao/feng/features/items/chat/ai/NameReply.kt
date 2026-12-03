@@ -10,6 +10,7 @@ import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.utils.TargetProcess
 import com.xiao.feng.utils.TargetProcesses
+import com.xiao.feng.utils.WeLogger
 
 /**
  * 群里有人提到我的昵称 (不带 @) 时, 用 AI 接话。
@@ -49,6 +50,10 @@ object NameReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     var nameAliases: String by prefOption(KEY_NAME_ALIASES, "")
 
     fun featureEnabled(): Boolean = KvStore.getBoolOrDef(technicalId, defaultEnabled)
+
+    init {
+        WeLogger.i("NameReply", "feature object initialized")
+    }
 
     private fun nameAliasList(): List<String> =
         nameAliases.split(',', '，', '、', ' ', '\n')
