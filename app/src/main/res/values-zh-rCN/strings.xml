@@ -4421,7 +4421,7 @@
     <string name="auto_pat_back_current_chat_title">当前群聊</string>
     <string name="auto_pat_back_current_chat_description">只影响当前群聊，不影响其他聊天</string>
     <string name="feature_auto_repeat_name">自动复读</string>
-    <string name="feature_auto_repeat_description">会话中连续出现相同消息达到设定条数时自动复读；骰子也计入连续计数，达到条数后会回一个骰子。可指定生效的群聊或好友</string>
+    <string name="feature_auto_repeat_description">会话中不同的人连续发送相同消息达到设定条数时自动复读；同一个人连续发同一句不触发。骰子也计入连续计数。可指定生效的群聊或好友</string>
     <string name="auto_repeat_menu_enable">开启自动复读</string>
     <string name="auto_repeat_menu_disable">关闭自动复读</string>
     <string name="auto_repeat_toast_enabled">已开启自动复读</string>
@@ -4458,7 +4458,7 @@
     <string name="keyword_auto_reply_rule_targets_follow_global">跟随全局设置</string>
     <string name="keyword_auto_reply_rule_targets_count">已选 %1$d 个会话</string>
     <string name="auto_repeat_threshold_title">触发条数</string>
-    <string name="auto_repeat_threshold_description">连续相同消息达到该条数后自动复读</string>
+    <string name="auto_repeat_threshold_description">不同的人连续发送相同消息达到该条数后自动复读</string>
     <string name="auto_repeat_threshold_suffix">条</string>
     <string name="auto_repeat_threshold_max_title">随机上限</string>
     <string name="auto_repeat_threshold_max_description">每轮在「触发条数」和这个上限之间随机选一个条数再复读，例如 2-5 条：有时 2 条就发，有时 5 条才发</string>

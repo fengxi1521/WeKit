@@ -4391,7 +4391,7 @@
     <string name="auto_pat_back_current_chat_title">This group</string>
     <string name="auto_pat_back_current_chat_description">Only affects the current group chat</string>
     <string name="feature_auto_repeat_name">Auto repeat</string>
-    <string name="feature_auto_repeat_description">Automatically repeat the message when the same text arrives several times in a row. Dice are counted the same way and get a dice reply once the threshold is reached. Choose the chats or groups where it applies.</string>
+    <string name="feature_auto_repeat_description">Automatically repeat the message when different people send the same text several times in a row; one person sending it repeatedly does not trigger. Dice are counted the same way. Choose the chats or groups where it applies.</string>
     <string name="auto_repeat_menu_enable">Enable auto repeat</string>
     <string name="auto_repeat_menu_disable">Disable auto repeat</string>
     <string name="auto_repeat_toast_enabled">Auto repeat enabled</string>
@@ -4428,7 +4428,7 @@
     <string name="keyword_auto_reply_rule_targets_follow_global">Follow the global scope</string>
     <string name="keyword_auto_reply_rule_targets_count">%1$d chats selected</string>
     <string name="auto_repeat_threshold_title">Trigger count</string>
-    <string name="auto_repeat_threshold_description">Repeat after this many identical messages in a row</string>
+    <string name="auto_repeat_threshold_description">Repeat after this many identical messages in a row from different people</string>
     <string name="auto_repeat_threshold_suffix">messages</string>
     <string name="auto_repeat_threshold_max_title">Random max</string>
     <string name="auto_repeat_threshold_max_description">Each round picks a count randomly between the trigger count and this max, e.g. 2–5: sometimes repeats after 2, sometimes after 5</string>

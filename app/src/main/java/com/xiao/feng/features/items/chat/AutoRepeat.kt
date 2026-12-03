@@ -98,6 +98,9 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** 骰子消息没有文本内容, 用这个内部标记参与连续计数。 */
     private const val DICE_TOKEN = "\u0000dice"
 
+    /** 群消息正文开头的 `发送者wxid:\n` 前缀。 */
+    private val SENDER_PREFIX_REGEX = Regex("""^([^:\n]+):\n""")
+
     /** 生效会话; 为空表示所有聊天。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
 
@@ -133,6 +136,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     private class ConversationState(
         var lastToken: String = "",
+        var lastSender: String = "",
         var count: Int = 0,
         /** 本轮随机选定的触发条数。 */
         var targetCount: Int = 0,
@@ -174,6 +178,11 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (talker in mutedGroups) return
 
         val rawContent = values.getAsString("content") ?: return
+        val sender = if (talker.isGroupChatWxId) {
+            SENDER_PREFIX_REGEX.find(rawContent)?.groupValues?.get(1) ?: talker
+        } else {
+            talker
+        }
         val token = if (type == MessageType.STICKER.code) {
             val md5 = XmlUtils.extractXmlAttr(rawContent, "md5")
                 .ifEmpty { XmlUtils.extractXmlTag(rawContent, "md5") }
@@ -218,9 +227,13 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
             val state = states.getOrPut(talker) { ConversationState() }
             if (token == state.lastToken) {
+                // 同一个人连续刷同一句不算复读, 只有换了人发送才继续累计。
+                if (sender == state.lastSender) return@synchronized false
                 state.count++
+                state.lastSender = sender
             } else {
                 state.lastToken = token
+                state.lastSender = sender
                 state.count = 1
             }
             // 每轮开始时随机挑选本轮需要的条数, 让复读不是每次都固定条数。
