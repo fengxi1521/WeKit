@@ -218,10 +218,20 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 if (!replyOnQuote) return
                 val quote = runCatching {
                     MessageInfo.QuoteMessage(rawContent.stripWxId())
-                }.getOrNull() ?: return
-                // refermsg.chatusr 是被引用消息的发送者; 不是我就说明引用的不是我。
-                if (quote.chatusr != WeApi.selfWxId) return
-                quote.title.trim()
+                }.getOrNull()
+                if (quote == null) {
+                    WeLogger.w(TAG, "quote parse failed talker=$talker")
+                    return
+                }
+                val self = WeApi.selfWxId
+                WeLogger.i(
+                    TAG,
+                    "quote msg talker=$talker chatusr=${quote.chatusr} " +
+                        "fromusr=${quote.fromusr} title=${quote.title.take(40)}",
+                )
+                // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
+                if (quote.chatusr != self && quote.fromusr != self) return
+                quote.title.trim().ifBlank { quote.content.trim() }
             }
 
             else -> return
