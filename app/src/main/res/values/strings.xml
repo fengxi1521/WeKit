@@ -4403,6 +4403,14 @@
     <string name="auto_repeat_interval_title">Repeat interval</string>
     <string name="auto_repeat_interval_description">Minimum time between two auto repeats, so it won’t repeat several times in a short period</string>
     <string name="auto_repeat_interval_suffix">s</string>
+    <string name="auto_repeat_exclude_title">Never repeat keywords</string>
+    <string name="auto_repeat_exclude_description">Messages containing these words are not repeated. Separate words with commas, spaces, or enumeration marks.</string>
+    <string name="auto_repeat_exclude_empty">Not set</string>
+    <string name="auto_repeat_exclude_exact_title">Exact match only</string>
+    <string name="auto_repeat_exclude_exact_description">On: skip only when the whole message equals a keyword. Off: skip when the message contains a keyword.</string>
+    <string name="auto_repeat_dedup_title">Same message cooldown</string>
+    <string name="auto_repeat_dedup_description">The same message will not be repeated again within this period; 0 disables it</string>
+    <string name="auto_repeat_dedup_suffix">h</string>
     <string name="feature_follow_repeat_name">Follow-repeat</string>
     <string name="feature_follow_repeat_description">Pick members inside a group: whatever they send there, you follow with the same thing — text, image, voice, video, sticker and more.</string>
     <string name="follow_repeat_group_only">Follow-repeat works in group chats only</string>

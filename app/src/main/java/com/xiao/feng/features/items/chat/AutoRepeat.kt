@@ -5,7 +5,9 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +55,12 @@ private const val AUTO_REPEAT_DEFAULT_INTERVAL_SECONDS = 3
 private const val AUTO_REPEAT_MIN_INTERVAL_SECONDS = 1
 private const val AUTO_REPEAT_MAX_INTERVAL_SECONDS = 120
 
+private const val AUTO_REPEAT_DEFAULT_DEDUP_HOURS = 2
+private const val AUTO_REPEAT_MIN_DEDUP_HOURS = 0
+private const val AUTO_REPEAT_MAX_DEDUP_HOURS = 24
+
+private const val MAX_DEDUP_ENTRIES = 512
+
 /**
  * 会话里连续出现相同的文本消息达到设定条数后, 自动发送同一句话。
  *
@@ -71,6 +79,9 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_THRESHOLD = "auto_repeat_threshold"
     private const val KEY_MUTED_GROUPS = "auto_repeat_muted_groups"
     private const val KEY_INTERVAL_SECONDS = "auto_repeat_interval_seconds"
+    private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
+    private const val KEY_EXCLUDE_EXACT = "auto_repeat_exclude_exact"
+    private const val KEY_DEDUP_HOURS = "auto_repeat_dedup_hours"
 
     private const val SEND_DELAY_MILLIS = 500L
     private const val MAX_SEEN_KEYS = 256
@@ -93,6 +104,15 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         AUTO_REPEAT_DEFAULT_INTERVAL_SECONDS,
     )
 
+    /** 命中这些词的消息不复读; 逗号、空格或顿号分隔。 */
+    var excludeKeywords: String by prefOption(KEY_EXCLUDE_KEYWORDS, "")
+
+    /** true 时整条消息与关键词完全一致才算命中, 否则包含即命中。 */
+    var excludeExactMatch: Boolean by prefOption(KEY_EXCLUDE_EXACT, false)
+
+    /** 同一会话里同一句话在该时间内不再复读; 0 表示不限制。 */
+    var dedupWindowHours: Int by prefOption(KEY_DEDUP_HOURS, AUTO_REPEAT_DEFAULT_DEDUP_HOURS)
+
     private class ConversationState(
         var lastToken: String = "",
         var count: Int = 0,
@@ -102,6 +122,9 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private val lock = Any()
     private val states = HashMap<String, ConversationState>()
     private val seenKeys = LinkedHashSet<String>()
+
+    /** `会话|内容` -> 最近一次自动复读的时间, 用于冷却窗口内不重复同一句。 */
+    private val lastRepeatedAt = LinkedHashMap<String, Long>()
 
     private var scope = newScope()
 
@@ -116,6 +139,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         synchronized(lock) {
             states.clear()
             seenKeys.clear()
+            lastRepeatedAt.clear()
         }
     }
 
@@ -143,6 +167,10 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val threshold = repeatThreshold.coerceIn(AUTO_REPEAT_MIN_THRESHOLD, AUTO_REPEAT_MAX_THRESHOLD)
         val cooldownMillis =
             repeatIntervalSeconds.coerceIn(AUTO_REPEAT_MIN_INTERVAL_SECONDS, AUTO_REPEAT_MAX_INTERVAL_SECONDS) * 1000L
+        val excludeWords = excludeKeywordList()
+        val excludeExact = excludeExactMatch
+        val dedupWindowMillis = dedupWindowHours
+            .coerceIn(AUTO_REPEAT_MIN_DEDUP_HOURS, AUTO_REPEAT_MAX_DEDUP_HOURS) * 3_600_000L
         val now = System.currentTimeMillis()
         val shouldRepeat = synchronized(lock) {
             // 宿主可能重复插入同一行, 先按消息标识去重, 避免把一条消息算成两条。
@@ -168,9 +196,18 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 state.count = 1
             }
 
+            // 命中「不复读关键词」: 按普通消息重置连续计数, 但绝不发出复读。
+            if (isExcluded(token, excludeWords, excludeExact)) return@synchronized false
+
             if (state.count >= threshold && now - state.lastSentAt >= cooldownMillis) {
                 state.count = 0
+                // 冷却窗口内已经复读过的同一句不再重复发送。
+                val lastAt = lastRepeatedAt["$talker|$token"]
+                if (dedupWindowMillis > 0 && lastAt != null && now - lastAt < dedupWindowMillis) {
+                    return@synchronized false
+                }
                 state.lastSentAt = now
+                if (dedupWindowMillis > 0) rememberRepeated(talker, token, now)
                 true
             } else {
                 false
@@ -211,6 +248,26 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         mutedGroups = if (enabled) mutedGroups - groupId else mutedGroups + groupId
     }
 
+    private fun excludeKeywordList(): List<String> =
+        excludeKeywords.split(',', '，', '、', ' ', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    private fun isExcluded(token: String, words: List<String>, exact: Boolean): Boolean {
+        if (words.isEmpty()) return false
+        return if (exact) token in words else words.any { it in token }
+    }
+
+    /** 记录本次复读并限制缓存大小, 避免长期运行后无限增长。 */
+    private fun rememberRepeated(talker: String, token: String, now: Long) {
+        val key = "$talker|$token"
+        lastRepeatedAt.remove(key)
+        lastRepeatedAt[key] = now
+        while (lastRepeatedAt.size > MAX_DEDUP_ENTRIES) {
+            lastRepeatedAt.remove(lastRepeatedAt.keys.first())
+        }
+    }
+
     private fun newScope() = CoroutineScope(Dispatchers.IO + SupervisorJob())
 }
 
@@ -228,6 +285,16 @@ fun showAutoRepeatDialog(context: Context) {
                 AutoRepeat.repeatIntervalSeconds.coerceIn(
                     AUTO_REPEAT_MIN_INTERVAL_SECONDS,
                     AUTO_REPEAT_MAX_INTERVAL_SECONDS,
+                )
+            )
+        }
+        var excludeKeywordsInput by remember { mutableStateOf(AutoRepeat.excludeKeywords) }
+        var excludeExact by remember { mutableStateOf(AutoRepeat.excludeExactMatch) }
+        var dedupHours by remember {
+            mutableIntStateOf(
+                AutoRepeat.dedupWindowHours.coerceIn(
+                    AUTO_REPEAT_MIN_DEDUP_HOURS,
+                    AUTO_REPEAT_MAX_DEDUP_HOURS,
                 )
             )
         }
@@ -317,6 +384,75 @@ fun showAutoRepeatDialog(context: Context) {
                             onValueChange = { value ->
                                 interval = value
                                 AutoRepeat.repeatIntervalSeconds = value
+                            },
+                        )
+                    }
+
+                    ListItem(
+                        modifier = Modifier.clickable {
+                            showComposeDialog(context) {
+                                var draft by remember { mutableStateOf(excludeKeywordsInput) }
+                                AlertDialogContent(
+                                    title = { Text(stringResource(R.string.auto_repeat_exclude_title)) },
+                                    text = {
+                                        OutlinedTextField(
+                                            value = draft,
+                                            onValueChange = { draft = it },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            supportingText = {
+                                                Text(stringResource(R.string.auto_repeat_exclude_description))
+                                            },
+                                        )
+                                    },
+                                    confirmButton = {
+                                        Button(onClick = {
+                                            excludeKeywordsInput = draft
+                                            AutoRepeat.excludeKeywords = draft
+                                            onDismiss()
+                                        }) { Text(stringResource(R.string.dialog_confirm)) }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = onDismiss) {
+                                            Text(stringResource(R.string.dialog_cancel))
+                                        }
+                                    },
+                                )
+                            }
+                        },
+                        content = { Text(stringResource(R.string.auto_repeat_exclude_title)) },
+                        supportingContent = {
+                            Text(
+                                excludeKeywordsInput.ifBlank {
+                                    stringResource(R.string.auto_repeat_exclude_empty)
+                                }
+                            )
+                        },
+                    )
+
+                    BaseItemContainer {
+                        SwitchWidget(
+                            title = stringResource(R.string.auto_repeat_exclude_exact_title),
+                            description = stringResource(R.string.auto_repeat_exclude_exact_description),
+                            checked = excludeExact,
+                            onCheckedChange = { checked ->
+                                excludeExact = checked
+                                AutoRepeat.excludeExactMatch = checked
+                            },
+                        )
+                    }
+
+                    BaseItemContainer {
+                        IntNumberPickerWidget(
+                            title = stringResource(R.string.auto_repeat_dedup_title),
+                            description = stringResource(R.string.auto_repeat_dedup_description),
+                            value = dedupHours,
+                            startInt = AUTO_REPEAT_MIN_DEDUP_HOURS,
+                            endInt = AUTO_REPEAT_MAX_DEDUP_HOURS,
+                            stepSize = 1,
+                            valueSuffix = stringResource(R.string.auto_repeat_dedup_suffix),
+                            onValueChange = { value ->
+                                dedupHours = value
+                                AutoRepeat.dedupWindowHours = value
                             },
                         )
                     }
