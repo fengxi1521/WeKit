@@ -211,7 +211,11 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (!talker.isGroupChatWxId) return
         if (!isGroupEnabled(talker)) {
             if (trigger == ReplyTrigger.QUOTE) {
-                WeLogger.i(TAG, "quote ignored: group not enabled talker=$talker")
+                WeLogger.i(
+                    TAG,
+                    "quote ignored: group not enabled talker=$talker " +
+                        "targets=${targets.size} excluded=${talker in excludedTargets}",
+                )
             }
             return
         }
