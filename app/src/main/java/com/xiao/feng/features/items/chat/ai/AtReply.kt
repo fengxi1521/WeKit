@@ -193,7 +193,17 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             if (trigger == ReplyTrigger.AT) handleNewContact(values)
             return
         }
-        if (table != "message" || !triggerEnabled(trigger)) return
+        if (table != "message") return
+        if (trigger == ReplyTrigger.QUOTE &&
+            (values.getAsInteger("type") ?: 0) == QUOTE_MESSAGE_TYPE
+        ) {
+            WeLogger.i(
+                TAG,
+                "quote insert seen enabled=${triggerEnabled(trigger)} " +
+                    "talker=${values.getAsString("talker")}",
+            )
+        }
+        if (!triggerEnabled(trigger)) return
         if ((values.getAsInteger("isSend") ?: 0) != 0) return
 
         val type = values.getAsInteger("type") ?: return

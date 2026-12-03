@@ -10,6 +10,7 @@ import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.utils.TargetProcess
 import com.xiao.feng.utils.TargetProcesses
+import com.xiao.feng.utils.WeLogger
 
 /**
  * 群里有人引用我的消息时, 用 AI 接话。
@@ -48,10 +49,12 @@ object QuoteReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     override fun onEnable() {
         WeDatabaseListenerApi.addListener(this)
+        WeLogger.i("QuoteReply", "listener enabled")
     }
 
     override fun onDisable() {
         WeDatabaseListenerApi.removeListener(this)
+        WeLogger.i("QuoteReply", "listener disabled")
     }
 
     override fun onInsert(table: String, values: ContentValues) =
