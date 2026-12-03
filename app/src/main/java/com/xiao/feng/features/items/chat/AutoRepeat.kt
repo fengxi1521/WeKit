@@ -61,6 +61,10 @@ private const val AUTO_REPEAT_DEFAULT_DEDUP_HOURS = 2
 private const val AUTO_REPEAT_MIN_DEDUP_HOURS = 0
 private const val AUTO_REPEAT_MAX_DEDUP_HOURS = 24
 
+private const val AUTO_REPEAT_DEFAULT_DELAY_SECONDS = 1
+private const val AUTO_REPEAT_MIN_DELAY_SECONDS = 0
+private const val AUTO_REPEAT_MAX_DELAY_SECONDS = 10
+
 private const val MAX_DEDUP_ENTRIES = 512
 
 /**
@@ -84,6 +88,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
     private const val KEY_EXCLUDE_EXACT = "auto_repeat_exclude_exact"
     private const val KEY_DEDUP_HOURS = "auto_repeat_dedup_hours"
+    private const val KEY_DELAY_SECONDS = "auto_repeat_delay_seconds"
 
     private const val SEND_DELAY_MILLIS = 500L
     private const val MAX_SEEN_KEYS = 256
@@ -114,6 +119,9 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 同一会话里同一句话在该时间内不再复读; 0 表示不限制。 */
     var dedupWindowHours: Int by prefOption(KEY_DEDUP_HOURS, AUTO_REPEAT_DEFAULT_DEDUP_HOURS)
+
+    /** 触发后延迟多久再发送(秒)。 */
+    var repeatDelaySeconds: Int by prefOption(KEY_DELAY_SECONDS, AUTO_REPEAT_DEFAULT_DELAY_SECONDS)
 
     private class ConversationState(
         var lastToken: String = "",
