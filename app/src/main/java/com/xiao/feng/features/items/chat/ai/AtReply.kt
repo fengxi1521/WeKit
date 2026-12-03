@@ -208,7 +208,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 val nameMentioned =
                     !mentioned && replyOnNameMention && AiChat.isNameMentioned(talker, content)
                 when {
-                    mentioned -> AiChat.stripSelfMention(talker, content)
+                    mentioned -> content
                     nameMentioned -> content
                     else -> return
                 }
