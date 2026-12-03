@@ -283,6 +283,8 @@
     <string name="logs_save_failed">Save failed!</string>
     <string name="logs_save_success">Saved successfully</string>
     <string name="logs_tab_runtime">Runtime logs</string>
+    <string name="logs_tab_feature">Feature logs</string>
+    <string name="logs_feature_filter_title">Filter by feature</string>
     <string name="logs_tab_crash">Crash logs</string>
     <string name="logs_nothing_to_share">No log available to share</string>
     <string name="logs_nothing_to_save">No log available to save</string>

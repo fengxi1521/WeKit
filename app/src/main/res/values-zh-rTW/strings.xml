@@ -254,6 +254,8 @@
     <string name="logs_save_failed">保存失敗!</string>
     <string name="logs_save_success">保存成功</string>
     <string name="logs_tab_runtime">運行日誌</string>
+    <string name="logs_tab_feature">功能日誌</string>
+    <string name="logs_feature_filter_title">按功能篩選</string>
     <string name="logs_tab_crash">崩潰日誌</string>
     <string name="logs_nothing_to_share">暫無可分享的日誌</string>
     <string name="logs_nothing_to_save">暫無可保存的日誌</string>

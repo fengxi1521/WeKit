@@ -109,7 +109,7 @@ import androidx.compose.animation.core.tween as animTween
 private const val LOGS_TAG = "SettingsActivity"
 
 /** Which log kind a page is showing. */
-private enum class LogKind { RUN, CRASH }
+private enum class LogKind { RUN, FEATURE, CRASH }
 
 private data class LogRefreshRequest(
     val generation: Int,
@@ -286,7 +286,7 @@ private val LOGS_BOTTOM_BAR_INSET = 88.dp
 private val LOGS_CONTENT_BOTTOM_INSET = 96.dp
 private const val LOG_SCROLL_ANIMATION_THRESHOLD = 500
 
-private val LOG_TABS = listOf(LogKind.RUN, LogKind.CRASH)
+private val LOG_TABS = listOf(LogKind.RUN, LogKind.FEATURE, LogKind.CRASH)
 
 // ---------------------------------------------------------------------------
 //  Page 2 — Logs
@@ -304,6 +304,7 @@ fun LogsPager() {
 
     // One LazyListState per tab, retained across refreshes so scroll position survives a reload.
     val runListState = rememberLazyListState()
+    val featureListState = rememberLazyListState()
     val crashListState = rememberLazyListState()
 
     var refreshGeneration by remember { mutableIntStateOf(0) }
@@ -401,7 +402,7 @@ fun LogsPager() {
                                 scope.launch {
                                     withContext(Dispatchers.IO) {
                                         when (kind) {
-                                            LogKind.RUN -> WeLogger.allLogFiles
+                                            LogKind.RUN, LogKind.FEATURE -> WeLogger.allLogFiles
                                                 .forEach { runCatching { it.toFile().delete() } }
 
                                             LogKind.CRASH -> CrashLogsManager.deleteAllCrashLogs()
@@ -434,7 +435,11 @@ fun LogsPager() {
             val request = refreshRequests[k]
             LogTabContent(
                 kind = k,
-                listState = if (k == LogKind.RUN) runListState else crashListState,
+                listState = when (k) {
+                    LogKind.RUN -> runListState
+                    LogKind.FEATURE -> featureListState
+                    LogKind.CRASH -> crashListState
+                },
                 innerPadding = innerPadding,
                 refreshRequest = request,
                 isPullRefreshing = activePullRequests[k] == request && request?.ownsPullIndicator == true,
@@ -482,8 +487,11 @@ private fun LogTabStrip(
             ) {
                 Text(
                     text = stringResource(
-                        if (kind == LogKind.RUN) R.string.logs_tab_runtime
-                        else R.string.logs_tab_crash,
+                        when (kind) {
+                            LogKind.RUN -> R.string.logs_tab_runtime
+                            LogKind.FEATURE -> R.string.logs_tab_feature
+                            LogKind.CRASH -> R.string.logs_tab_crash
+                        },
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -518,6 +526,16 @@ private fun LogTabContent(
     var listed by remember(kind) { mutableStateOf(false) }
     var fileReadGeneration by remember(kind) { mutableIntStateOf(0) }
     var handledRefreshGeneration by remember(kind) { mutableIntStateOf(0) }
+    // 「功能日志」按 tag 过滤; null 表示显示全部功能。
+    var featureTag by remember(kind) { mutableStateOf<String?>(null) }
+    val featureTags = remember(runEntries) {
+        runEntries.mapNotNull { it.tag }.distinct().sorted()
+    }
+    val visibleRunEntries = if (kind == LogKind.FEATURE && featureTag != null) {
+        runEntries.filter { it.tag == featureTag }
+    } else {
+        runEntries
+    }
     val operationToken = remember(kind, refreshRequest?.generation, fileReadGeneration) { Any() }
     val currentOperationToken by rememberUpdatedState(operationToken)
 
@@ -530,7 +548,7 @@ private fun LogTabContent(
             if (shouldRelist) {
                 val result = withContext(Dispatchers.IO) {
                     when (kind) {
-                        LogKind.RUN -> WeLogger.allLogFiles
+                        LogKind.RUN, LogKind.FEATURE -> WeLogger.allLogFiles
                         LogKind.CRASH -> CrashLogsManager.allCrashLogs
                     }
                 }
@@ -549,7 +567,9 @@ private fun LogTabContent(
             } else {
                 val text = withContext(Dispatchers.IO) { readLog(localizedContext, selectedFile) }
                 when (kind) {
-                    LogKind.RUN -> runEntries = withContext(Dispatchers.Default) { parseRunLog(text) }
+                    LogKind.RUN, LogKind.FEATURE -> runEntries =
+                        withContext(Dispatchers.Default) { parseRunLog(text) }
+
                     LogKind.CRASH -> crashSections = withContext(Dispatchers.Default) { parseCrashLog(text) }
                 }
             }
@@ -577,7 +597,9 @@ private fun LogTabContent(
             lastSignature = signature
             val text = withContext(Dispatchers.IO) { readLog(localizedContext, selectedFile) }
             when (kind) {
-                LogKind.RUN -> runEntries = withContext(Dispatchers.Default) { parseRunLog(text) }
+                LogKind.RUN, LogKind.FEATURE -> runEntries =
+                    withContext(Dispatchers.Default) { parseRunLog(text) }
+
                 LogKind.CRASH -> crashSections =
                     withContext(Dispatchers.Default) { parseCrashLog(text) }
             }
@@ -628,7 +650,10 @@ private fun LogTabContent(
                     item(key = "empty-files") {
                         LogsEmpty(
                             stringResource(
-                                if (kind == LogKind.RUN) R.string.logs_no_runtime else R.string.logs_no_crash
+                                when (kind) {
+                                    LogKind.RUN, LogKind.FEATURE -> R.string.logs_no_runtime
+                                    LogKind.CRASH -> R.string.logs_no_crash
+                                },
                             ),
                             modifier = Modifier.padding(top = 8.dp),
                         )
@@ -644,6 +669,37 @@ private fun LogTabContent(
                     items(runEntries.size, key = { "run-$it" }) { i ->
                         RunLogCard(
                             runEntries[i],
+                            Modifier.padding(top = if (i == 0) 8.dp else 6.dp),
+                        )
+                    }
+                }
+
+                LogKind.FEATURE -> {
+                    if (featureTags.isNotEmpty()) {
+                        item(key = "feature-filter") {
+                            val options = remember(featureTags) {
+                                listOf(DropdownOption<String?>(null, "全部")) +
+                                    featureTags.map { DropdownOption<String?>(it, it) }
+                            }
+                            Box(Modifier.padding(top = 8.dp)) {
+                                DropDownMenuWidget(
+                                    title = stringResource(R.string.logs_feature_filter_title),
+                                    description = null,
+                                    value = featureTag,
+                                    options = options,
+                                    onValueChange = { featureTag = it },
+                                )
+                            }
+                        }
+                    }
+                    if (visibleRunEntries.isEmpty() && !loading) {
+                        item(key = "empty-feature") {
+                            LogsEmpty(stringResource(R.string.logs_file_empty), Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    items(visibleRunEntries.size, key = { "feature-$it" }) { i ->
+                        RunLogCard(
+                            visibleRunEntries[i],
                             Modifier.padding(top = if (i == 0) 8.dp else 6.dp),
                         )
                     }
@@ -756,7 +812,7 @@ private fun FileSelector(
 ) {
     if (files.isEmpty()) return
     fun displayDate(file: Path): String = when (kind) {
-        LogKind.RUN -> formatEpoch(file.getLastModifiedTime().toMillis(), "yyyy/MM/dd")
+        LogKind.RUN, LogKind.FEATURE -> formatEpoch(file.getLastModifiedTime().toMillis(), "yyyy/MM/dd")
         LogKind.CRASH -> formatEpoch(file.getLastModifiedTime().toMillis(), true)
     }
     val labels = remember(kind, files) {
