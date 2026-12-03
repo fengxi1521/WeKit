@@ -42,8 +42,6 @@ fun showAtReplyDialog(context: Context) {
         var autoAddNewGroups by remember { mutableStateOf(AtReply.autoAddNewGroups) }
         var replyOnQuote by remember { mutableStateOf(AtReply.replyOnQuote) }
         var replyOnName by remember { mutableStateOf(AtReply.replyOnNameMention) }
-        var grabOnly by remember { mutableStateOf(AtReply.grabOnly) }
-        var grabWindow by remember { mutableIntStateOf(AtReply.grabWindowMinutes) }
         var nameAliasInput by remember { mutableStateOf(AtReply.nameAliases) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
@@ -140,36 +138,6 @@ fun showAtReplyDialog(context: Context) {
                                         }
                                     },
                                 )
-                            }
-                        }
-                        item {
-                            SwitchWidget(
-                                title = stringResource(R.string.at_reply_grab_only_title),
-                                description = stringResource(R.string.at_reply_grab_only_description),
-                                checked = grabOnly,
-                                onCheckedChange = {
-                                    grabOnly = it
-                                    AtReply.grabOnly = it
-                                },
-                            )
-                        }
-                        if (grabOnly) {
-                            item {
-                                BaseItemContainer {
-                                    IntNumberPickerWidget(
-                                        title = stringResource(R.string.at_reply_grab_window_title),
-                                        description = stringResource(R.string.at_reply_grab_window_description),
-                                        value = grabWindow,
-                                        startInt = 1,
-                                        endInt = 60,
-                                        stepSize = 1,
-                                        valueSuffix = "min",
-                                        onValueChange = {
-                                            grabWindow = it
-                                            AtReply.grabWindowMinutes = it
-                                        },
-                                    )
-                                }
                             }
                         }
                         item {

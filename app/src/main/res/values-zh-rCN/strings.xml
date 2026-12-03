@@ -3696,6 +3696,9 @@
     <string name="payment_history_unknown_status">红包 [%1$s] 状态未知 (status=%2$d)</string>
     <string name="payment_red_packet_global_summary">配置默认抢红包条件与抢到后的操作</string>
     <string name="payment_red_packet_block_new_groups">新进群不抢红包</string>
+    <string name="payment_red_packet_ai_reply_title">抢到红包后允许 AI 接话</string>
+    <string name="payment_red_packet_ai_reply_description">抢到红包后的一段时间内，允许「艾特回复」在群里接话（引用或提到昵称）</string>
+    <string name="payment_red_packet_ai_reply_window">红包后接话时间</string>
     <string name="payment_red_packet_block_new_groups_description">之后新加入的群默认不抢，可在群设置里单独打开</string>
     <string name="payment_red_packet_stats_title">抢红包统计</string>
     <string name="payment_red_packet_stats">累计 %1$d 个 · ¥%2$.2f；今日 %3$d 个 · ¥%4$.2f</string>
@@ -4526,10 +4529,6 @@
     <string name="at_reply_name_alias_title">昵称关键词</string>
     <string name="at_reply_name_alias_description">用逗号或空格分隔，出现任意一个就接话</string>
     <string name="at_reply_name_alias_auto">未设置，按昵称自动匹配</string>
-    <string name="at_reply_grab_only_title">仅抢红包后接话</string>
-    <string name="at_reply_grab_only_description">只在抢到红包后的一段时间内接话（时长见下）</string>
-    <string name="at_reply_grab_window_title">红包后接话时间</string>
-    <string name="at_reply_grab_window_description">抢到红包后继续接话的时长</string>
     <string name="at_reply_auto_add_title">新群自动加入</string>
     <string name="at_reply_auto_add_description">加入新的群聊后自动加入生效列表；生效群聊为空（全部群）时不生效</string>
     <string name="at_reply_switch_title">启用艾特回复</string>

@@ -285,6 +285,12 @@ object RedPacketSettings {
     /** 新进群保护: 开启后, 之后新出现的群默认不抢红包, 仍可在群设置里单独打开。 */
     var blockNewGroups: Boolean by prefOption("red_packet_block_new_groups", false)
 
+    /** 抢到红包后的一段时间内, 允许「艾特回复」在群里接话。 */
+    var aiReplyAfterGrab: Boolean by prefOption("red_packet_ai_reply_after_grab", false)
+
+    /** 上述时间窗口 (分钟)。 */
+    var aiReplyWindowMinutes: Int by prefOption("red_packet_ai_reply_window_minutes", 10)
+
     private var groupBaselineDone: Boolean by prefOption("red_packet_group_baseline_done", false)
 
     /** 已见过的群聊, 用于识别新进群。 */
@@ -433,6 +439,10 @@ object RedPacketSettings {
         }
         showComposeDialog(context) {
             var blockNewGroupsInput by remember { mutableStateOf(blockNewGroups) }
+            var aiReplyInput by remember { mutableStateOf(RedPacketSettings.aiReplyAfterGrab) }
+            var aiReplyWindow by remember {
+                mutableIntStateOf(RedPacketSettings.aiReplyWindowMinutes)
+            }
             val statsSnapshot = remember { RedPacketSettings.stats() }
             AlertDialogContent(
                 title = { Text(stringResource(R.string.feature_auto_open_red_packets_name)) },
@@ -478,6 +488,35 @@ object RedPacketSettings {
                                 ),
                                 onClick = { showStatsDialog(context) },
                             )
+                        }
+                        item {
+                            SwitchWidget(
+                                title = stringResource(R.string.payment_red_packet_ai_reply_title),
+                                description = stringResource(R.string.payment_red_packet_ai_reply_description),
+                                checked = aiReplyInput,
+                                onCheckedChange = {
+                                    aiReplyInput = it
+                                    RedPacketSettings.aiReplyAfterGrab = it
+                                },
+                            )
+                        }
+                        if (aiReplyInput) {
+                            item {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(R.string.payment_red_packet_ai_reply_window),
+                                        value = aiReplyWindow,
+                                        startInt = 1,
+                                        endInt = 60,
+                                        stepSize = 1,
+                                        valueSuffix = "min",
+                                        onValueChange = {
+                                            aiReplyWindow = it
+                                            RedPacketSettings.aiReplyWindowMinutes = it
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 },

@@ -3657,6 +3657,9 @@
 
     <string name="payment_red_packet_global_summary">Configure the default claiming conditions and post-claim actions</string>
     <string name="payment_red_packet_block_new_groups">Do not grab in new groups</string>
+    <string name="payment_red_packet_ai_reply_title">Let AI reply after red packets</string>
+    <string name="payment_red_packet_ai_reply_description">After grabbing a red packet, allow At Reply to respond to quotes and nickname mentions for a while</string>
+    <string name="payment_red_packet_ai_reply_window">Reply window after red packet</string>
     <string name="payment_red_packet_block_new_groups_description">Groups joined after enabling this are skipped by default; enable them individually in group settings</string>
     <string name="payment_red_packet_stats_title">Red packet statistics</string>
     <string name="payment_red_packet_stats">Total %1$d · ¥%2$.2f; today %3$d · ¥%4$.2f</string>
@@ -4496,10 +4499,6 @@
     <string name="at_reply_name_alias_title">Nickname keywords</string>
     <string name="at_reply_name_alias_description">Separate with commas or spaces; reply when any keyword appears</string>
     <string name="at_reply_name_alias_auto">Not set, matching nicknames automatically</string>
-    <string name="at_reply_grab_only_title">Only after red packets</string>
-    <string name="at_reply_grab_only_description">Only reply for a while after grabbing a red packet (duration below)</string>
-    <string name="at_reply_grab_window_title">Reply window after red packet</string>
-    <string name="at_reply_grab_window_description">How long replies stay on after grabbing a red packet</string>
     <string name="at_reply_auto_add_title">Auto-add new groups</string>
     <string name="at_reply_auto_add_description">When you join a new group, add it to the target list automatically. Has no effect while the list is empty (all groups).</string>
     <string name="at_reply_switch_title">Enable mention reply</string>

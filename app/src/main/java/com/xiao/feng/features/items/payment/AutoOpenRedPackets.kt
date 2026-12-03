@@ -537,6 +537,7 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
 
         RedPacketSettings.recordGrab(amount.toLong())
         RedPacketGrabTracker.record(info.talker)
+        WeLogger.i(TAG, "grabbed packet talker=${info.talker} sendId=$sendId amount=$amount")
         val displayAmount = amount / 100.0
 
         val reply = info.autoReply

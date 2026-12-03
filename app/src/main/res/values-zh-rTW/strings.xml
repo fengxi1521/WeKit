@@ -3613,6 +3613,9 @@
     <string name="payment_history_unknown_status">紅包 [%1$s] 狀態未知 (status=%2$d)</string>
     <string name="payment_red_packet_global_summary">配置默認搶紅包條件與搶到後的操作</string>
     <string name="payment_red_packet_block_new_groups">新進群不搶紅包</string>
+    <string name="payment_red_packet_ai_reply_title">搶到紅包後允許 AI 接話</string>
+    <string name="payment_red_packet_ai_reply_description">搶到紅包後的一段時間內，允許「艾特回復」在群裡接話（引用或提到暱稱）</string>
+    <string name="payment_red_packet_ai_reply_window">紅包後接話時間</string>
     <string name="payment_red_packet_block_new_groups_description">之後新加入的群預設不搶，可在群設定裡單獨開啟</string>
     <string name="payment_red_packet_stats_title">搶紅包統計</string>
     <string name="payment_red_packet_stats">累計 %1$d 個 · ¥%2$.2f；今日 %3$d 個 · ¥%4$.2f</string>
@@ -4290,10 +4293,6 @@
     <string name="at_reply_name_alias_title">暱稱關鍵詞</string>
     <string name="at_reply_name_alias_description">用逗號或空格分隔，出現任意一個就接話</string>
     <string name="at_reply_name_alias_auto">未設定，按暱稱自動匹配</string>
-    <string name="at_reply_grab_only_title">僅搶紅包後接話</string>
-    <string name="at_reply_grab_only_description">只在搶到紅包後的一段時間內接話（時長見下）</string>
-    <string name="at_reply_grab_window_title">紅包後接話時間</string>
-    <string name="at_reply_grab_window_description">搶到紅包後繼續接話的時長</string>
     <string name="ai_chat_mention_title">群聊 @ 人</string>
     <string name="ai_chat_mention_description">在群聊回覆時隨機 @ 發言人</string>
     <string name="ai_chat_mention_percent_title">@ 機率</string>
