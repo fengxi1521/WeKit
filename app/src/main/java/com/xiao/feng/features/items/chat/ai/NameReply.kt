@@ -35,6 +35,13 @@ object NameReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_DELAY = "name_reply_delay_seconds"
     private const val KEY_CONTEXT_COUNT = "name_reply_context_count"
     private const val KEY_NAME_ALIASES = "name_reply_name_aliases"
+    private const val KEY_TARGETS = "name_reply_targets"
+
+    /** 生效群聊; 空集合表示全部群聊。 */
+    var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
+
+    fun isGroupEnabled(talker: String): Boolean =
+        targets.isEmpty() || talker in targets
 
     /** 只在这个群抢到红包后的一段时间内接话。 */
     var grabOnly: Boolean by prefOption(KEY_GRAB_ONLY, false)
