@@ -71,6 +71,7 @@ fun showAiChatDialog(context: Context) {
         var bubbleMaxInput by remember { mutableIntStateOf(AiChat.bubbleMaxMinutes) }
         var bubbleModeInput by remember { mutableStateOf(AiChat.bubbleMode) }
         var bubbleCountInput by remember { mutableIntStateOf(AiChat.bubbleDailyCount) }
+        var speakOnlyInput by remember { mutableStateOf(AiChat.speakOnly) }
 
         var contacts by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
         LaunchedEffect(Unit) {
@@ -342,6 +343,17 @@ fun showAiChatDialog(context: Context) {
                                         bubbleInput = it
                                         AiChat.bubbleEnabled = it
                                         AiChat.restartAutomation()
+                                    },
+                                )
+                            }
+                            item {
+                                SwitchWidget(
+                                    title = stringResource(R.string.ai_chat_speak_only_title),
+                                    description = stringResource(R.string.ai_chat_speak_only_description),
+                                    checked = speakOnlyInput,
+                                    onCheckedChange = {
+                                        speakOnlyInput = it
+                                        AiChat.speakOnly = it
                                     },
                                 )
                             }

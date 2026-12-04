@@ -108,6 +108,9 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_BUBBLE_MAX = "ai_chat_bubble_max_minutes"
     private const val KEY_BUBBLE_MODE = "ai_chat_bubble_mode"
     private const val KEY_BUBBLE_COUNT = "ai_chat_bubble_daily_count"
+    private const val KEY_SPEAK_ONLY = "ai_chat_speak_only"
+    private const val KEY_BUBBLE_SENT_DAY = "ai_chat_bubble_sent_day"
+    private const val KEY_BUBBLE_SENT_COUNT = "ai_chat_bubble_sent_count"
 
     /** 说话时间点的两种安排方式: 每天固定条数平均分布 / 随机间隔。 */
     const val BUBBLE_MODE_DAILY = "daily"
@@ -135,6 +138,9 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     var bubbleMode: String by prefOption(KEY_BUBBLE_MODE, BUBBLE_MODE_DAILY)
     var bubbleDailyCount: Int by prefOption(KEY_BUBBLE_COUNT, 10)
 
+    /** 开启后不再逐条自动回复, 只在设定时间点结合上下文插话。 */
+    var speakOnly: Boolean by prefOption(KEY_SPEAK_ONLY, true)
+
     private var scope = newScope()
     private var bubbleJob: Job? = null
 
@@ -142,6 +148,10 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private val bubbleScheduleLock = Any()
     private var bubbleScheduleDay: Int = -1
     private var bubbleSchedule: List<Long> = emptyList()
+
+    /** 已按时间点发出的条数(持久化), 作为每日上限的兜底, 进程重启也不会重置。 */
+    private var bubbleSentDay: Int by prefOption(KEY_BUBBLE_SENT_DAY, -1)
+    private var bubbleSentCount: Int by prefOption(KEY_BUBBLE_SENT_COUNT, 0)
 
     /** 输入栏 "+" 菜单里的 AI 聊天入口: 单击进完整配置, 长按只调当前会话的开关。 */
     private val menuProvider = WeChatInputBarMenuApi.IActionItemsProvider {
@@ -214,6 +224,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 delay(nextBubbleDelayMillis())
                 if (!chatEnabled || !bubbleEnabled) continue
                 if (!withinBubbleWindow()) continue
+                // 每日上限兜底: 即使时间点重新生成也不会超过设定条数。
+                if (!tryConsumeDailySlot()) continue
                 val talker = targets.randomOrNull() ?: continue
                 runCatching { bubble(talker) }
                     .onFailure { WeLogger.w(TAG, "bubble failed for $talker", it) }
@@ -228,6 +240,9 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
         val talker = values.getAsString("talker") ?: return
         if (talker !in targets) return
+
+        // 只按设定时间点发言时, 不再对每条消息逐条回复。
+        if (speakOnly) return
 
         val rawContent = values.getAsString("content") ?: return
         val sender = if (talker.isGroupChatWxId) groupSenderOf(rawContent) else talker
@@ -657,6 +672,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private fun nextBubbleDelayMillis(): Long {
         val now = System.currentTimeMillis()
         if (bubbleMode == BUBBLE_MODE_DAILY) {
+            if (!hasDailyQuota()) return millisUntilNextWindowStart(now)
             val next = synchronized(bubbleScheduleLock) {
                 dailyBubbleTargets().firstOrNull { it > now }
             }
@@ -668,6 +684,34 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         }
         val interval = nextBubbleIntervalMillis()
         return if (withinBubbleWindow(now + interval)) interval else millisUntilNextWindowStart(now)
+    }
+
+    private fun dayKeyNow(): Int = Calendar.getInstance().let {
+        it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR)
+    }
+
+    /** 今天是否还有按时间点说话的额度。 */
+    private fun hasDailyQuota(): Boolean = synchronized(bubbleScheduleLock) {
+        if (bubbleMode != BUBBLE_MODE_DAILY) return@synchronized true
+        val day = dayKeyNow()
+        if (day != bubbleSentDay) {
+            bubbleSentDay = day
+            bubbleSentCount = 0
+        }
+        bubbleSentCount < bubbleDailyCount.coerceIn(1, 100)
+    }
+
+    private fun tryConsumeDailySlot(): Boolean = synchronized(bubbleScheduleLock) {
+        if (bubbleMode != BUBBLE_MODE_DAILY) return@synchronized true
+        val day = dayKeyNow()
+        if (day != bubbleSentDay) {
+            bubbleSentDay = day
+            bubbleSentCount = 0
+        }
+        val limit = bubbleDailyCount.coerceIn(1, 100)
+        if (bubbleSentCount >= limit) return@synchronized false
+        bubbleSentCount++
+        true
     }
 
     /**
@@ -695,8 +739,11 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+        // 用当天日期 + 设置做种子, 同一天内重新生成时时间点保持不变, 不会因重启而重新洗牌。
+        val seed = (now.get(Calendar.YEAR) * 1000 + now.get(Calendar.DAY_OF_YEAR)) * 131 + start * 7 + end * 3 + count
+        val rng = Random(seed)
         return (0 until count).map { index ->
-            val offset = (index * slot + Random.nextDouble() * slot).toInt().coerceIn(0, windowLength - 1)
+            val offset = (index * slot + rng.nextDouble() * slot).toInt().coerceIn(0, windowLength - 1)
             val absoluteMinute = start + offset
             val dayShift = absoluteMinute / 1440
             midnight + dayShift * 86_400_000L + (absoluteMinute % 1440) * 60_000L

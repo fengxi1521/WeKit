@@ -4405,6 +4405,8 @@
     <string name="ai_chat_section_bubble">说话时间点</string>
     <string name="ai_chat_bubble_title">定时说话</string>
     <string name="ai_chat_bubble_description">在设定时间段内结合最近的聊天内容偶尔插话</string>
+    <string name="ai_chat_speak_only_title">只按时间点发言</string>
+    <string name="ai_chat_speak_only_description">开启后不再逐条自动回复，只在设定时间点结合聊天内容插话</string>
     <string name="ai_chat_bubble_mode_title">安排方式</string>
     <string name="ai_chat_bubble_mode_daily">每天条数</string>
     <string name="ai_chat_bubble_mode_interval">随机间隔</string>

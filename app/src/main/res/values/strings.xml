@@ -4375,6 +4375,8 @@
     <string name="ai_chat_section_bubble">Speaking times</string>
     <string name="ai_chat_bubble_title">Scheduled speaking</string>
     <string name="ai_chat_bubble_description">Occasionally join the chat within the time window based on recent messages</string>
+    <string name="ai_chat_speak_only_title">Only speak at scheduled times</string>
+    <string name="ai_chat_speak_only_description">Stop replying to every message; only join in at the scheduled times based on the conversation</string>
     <string name="ai_chat_bubble_mode_title">Schedule mode</string>
     <string name="ai_chat_bubble_mode_daily">Daily count</string>
     <string name="ai_chat_bubble_mode_interval">Random interval</string>
