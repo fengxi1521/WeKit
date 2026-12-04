@@ -417,6 +417,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         triggerText: String,
         persona: String = "",
         contextCount: Int? = null,
+        quotedText: String? = null,
     ): String? {
         val config = snapshot()
         if (config.apiKey.isBlank()) return null
@@ -428,7 +429,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             triggerSender = sender,
             triggerText = triggerText,
             bubble = false,
-            atReply = true,
+            atReply = quotedText == null,
+            quotedText = quotedText,
         )
         return ask(config, messages)
     }
@@ -477,6 +479,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         triggerText: String,
         bubble: Boolean,
         atReply: Boolean = false,
+        quotedText: String? = null,
     ): List<LlmMessage> {
         val isGroup = talker.isGroupChatWxId
         val conversationName = runCatching { WeDatabaseApi.getDisplayName(talker) }.getOrDefault(talker)
@@ -550,6 +553,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 bubble = bubble,
                 atReply = atReply,
                 triggerSenderName = senderName,
+                quotedText = quotedText,
             ),
         )
         return listOf(system) + conversation
@@ -562,6 +566,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         bubble: Boolean,
         atReply: Boolean,
         triggerSenderName: String,
+        quotedText: String? = null,
     ): String {
         val now = Calendar.getInstance()
         val time = "%02d:%02d".format(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE))
@@ -589,6 +594,11 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             if (bubble) {
                 append("\n\n现在轮到你主动在群里说一句：结合上面最近的聊天内容，像普通群友一样自然地插一句话，")
                 append("顺着他们正在聊的话题接，不要生硬地开启新话题，也不要重复别人刚说过的话。")
+            }
+            if (quotedText != null) {
+                append("\n\n群友「$triggerSenderName」刚引用了你之前的一条消息：「${quotedText.take(200)}」")
+                append("，然后说了上面这句话。")
+                append("\n被引用的旧消息只是背景，请只回应他这次新说的内容，不要回答旧消息本身，也不要复述旧消息。")
             }
             append("\n当前时间：$time。")
         }

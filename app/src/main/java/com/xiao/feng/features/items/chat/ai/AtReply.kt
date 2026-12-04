@@ -16,6 +16,7 @@ import com.xiao.feng.features.items.payment.RedPacketSettings
 import com.xiao.feng.utils.TargetProcess
 import com.xiao.feng.utils.TargetProcesses
 import com.xiao.feng.utils.WeLogger
+import com.xiao.feng.utils.serialization.XmlUtils
 import com.xiao.feng.utils.strings.isGroupChatWxId
 import com.xiao.feng.utils.strings.stripWxId
 import kotlinx.coroutines.CoroutineScope
@@ -230,6 +231,8 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (trigger != ReplyTrigger.QUOTE && sender.isBlank()) return
 
         val msgSource = values.getAsString("msgSource")
+        // 引用消息里「被引用的旧内容」单独传给模型当背景, 触发文本只保留对方这次新说的话。
+        var quotedSummary = ""
         val text = when (trigger) {
             ReplyTrigger.AT -> {
                 if (type != TEXT_MESSAGE_TYPE) return
@@ -263,13 +266,14 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                     val quote = MessageInfo.QuoteMessage(rawContent.stripWxId())
                     chatusr = quote.chatusr
                     fromusr = quote.fromusr
-                    title = quote.title.trim().ifBlank { quote.content.trim() }
+                    title = quote.title.trim()
                     quoted = quote.content.trim()
                 }.isSuccess
                 if (!parsed) {
                     WeLogger.w(TAG, "quote parse failed talker=$talker")
                     return
                 }
+                if (title.isEmpty()) return
                 val self = WeApi.selfWxId
                 WeLogger.i(
                     TAG,
@@ -279,8 +283,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 // 不同版本里 chatusr / fromusr 谁是「被引用消息的发送者」并不固定, 两个都认。
                 if (chatusr != self && fromusr != self) return
                 if (QuoteReply.grabOnly && !grabbedRecently(talker)) return
-                if (title.isEmpty()) return
-                if (quoted.isNotEmpty() && quoted != title) "（引用我的消息：$quoted）$title" else title
+                // 被引用的 content 可能是整段 appmsg XML, 只取可读摘要, 不把 XML 塞给模型。
+                quotedSummary = readableQuotedText(quoted)
+                title
             }
         }
         if (text.isEmpty()) return
@@ -310,7 +315,18 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         scope.launch {
             delay(REPLY_DEBOUNCE_MILLIS + delaySeconds.coerceAtLeast(0) * 1000L)
             val answer = runCatching {
-                AiChat.requestReplyFor(talker, sender, text, persona, context.coerceIn(0, 50))
+                AiChat.requestReplyFor(
+                    talker,
+                    sender,
+                    text,
+                    persona,
+                    context.coerceIn(0, 50),
+                    quotedText = if (trigger == ReplyTrigger.QUOTE) {
+                        quotedSummary.ifBlank { "（非文字内容）" }
+                    } else {
+                        null
+                    },
+                )
             }.onFailure {
                 WeLogger.w(TAG, "failed to generate reply for $talker", it)
             }.getOrNull() ?: return@launch
@@ -361,6 +377,26 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         WeLogger.i(TAG, "auto added new group to at-reply targets: $username")
     }
 
+    /** 引用内容可能是纯文本, 也可能是整段 appmsg XML; 只提取可读摘要给模型当背景。 */
+    private fun readableQuotedText(raw: String): String {
+        var text = raw.trim()
+        if (text.isEmpty()) return ""
+        // 不同解析路径下 XML 可能仍是转义后的形态, 先还原再取标题。
+        if (text.startsWith("&lt;")) {
+            text = text.replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&")
+        }
+        if (!text.startsWith("<")) return text
+        val title = XmlUtils.extractXmlTag(text, "title").trim()
+        if (title.isNotEmpty()) return title
+        val des = XmlUtils.extractXmlTag(text, "des").trim()
+        if (des.isNotEmpty()) return des
+        return text.replace(XML_TAG_REGEX, " ").replace(WHITESPACE_REGEX, " ").trim()
+    }
+
     private fun markDedup(key: String): Boolean = synchronized(dedupKeys) {
         if (dedupKeys.containsKey(key)) return@synchronized false
         if (dedupKeys.size >= MAX_DEDUP_KEYS) dedupKeys.entries.iterator().run {
@@ -370,6 +406,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         dedupKeys[key] = Unit
         true
     }
+
+    private val XML_TAG_REGEX = Regex("<[^>]+>")
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     private fun newScope() = CoroutineScope(Dispatchers.IO + SupervisorJob())
 }
