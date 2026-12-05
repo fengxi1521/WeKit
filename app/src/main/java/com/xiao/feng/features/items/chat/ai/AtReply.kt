@@ -1,6 +1,8 @@
 package com.xiao.feng.features.items.chat.ai
 
 import android.content.ContentValues
+import android.content.Context
+import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import com.xiao.feng.R
 import com.xiao.feng.data.KvStore
@@ -13,6 +15,7 @@ import com.xiao.feng.features.api.core.models.MessageInfo
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.features.items.payment.RedPacketSettings
+import com.xiao.feng.utils.HostInfo
 import com.xiao.feng.utils.TargetProcess
 import com.xiao.feng.utils.TargetProcesses
 import com.xiao.feng.utils.WeLogger
@@ -69,6 +72,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val TEXT_MESSAGE_TYPE = 1
     private const val QUOTE_MESSAGE_TYPE = 49
     private const val REPLY_DEBOUNCE_MILLIS = 1_500L
+    private const val REPLY_WAKE_LOCK_TIMEOUT_MILLIS = 180_000L
     private const val MAX_DEDUP_KEYS = 256
 
     /** 生效群聊; 空集合表示全部群聊。 */
@@ -313,39 +317,59 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         }
 
         scope.launch {
-            delay(REPLY_DEBOUNCE_MILLIS + delaySeconds.coerceAtLeast(0) * 1000L)
-            val answer = runCatching {
-                AiChat.requestReplyFor(
-                    talker,
-                    sender,
-                    text,
-                    persona,
-                    context.coerceIn(0, 50),
-                    quotedText = if (trigger == ReplyTrigger.QUOTE) {
-                        quotedSummary.ifBlank { "（非文字内容）" }
-                    } else {
-                        null
-                    },
+            // 熄屏后系统会很快让 CPU 休眠; 延迟 + 请求 + 发送可能横跨休眠点, 导致回复丢失。
+            // 触发到发送完成期间持有短暂 wakelock, 抢红包是即时完成所以不受影响。
+            val wakeLock = acquireReplyWakeLock()
+            try {
+                WeLogger.i(
+                    TAG,
+                    "reply task trigger=$trigger talker=$talker process=${TargetProcesses.currentType} " +
+                        "delay=${delaySeconds}s",
                 )
-            }.onFailure {
-                WeLogger.w(TAG, "failed to generate reply for $talker", it)
-            }.getOrNull() ?: return@launch
+                delay(REPLY_DEBOUNCE_MILLIS + delaySeconds.coerceAtLeast(0) * 1000L)
+                val answer = runCatching {
+                    AiChat.requestReplyFor(
+                        talker,
+                        sender,
+                        text,
+                        persona,
+                        context.coerceIn(0, 50),
+                        quotedText = if (trigger == ReplyTrigger.QUOTE) {
+                            quotedSummary.ifBlank { "（非文字内容）" }
+                        } else {
+                            null
+                        },
+                    )
+                }.onFailure {
+                    WeLogger.w(TAG, "failed to generate reply for $talker", it)
+                }.getOrNull() ?: return@launch
 
-            val useQuote = sender.isNotBlank() &&
-                (probability >= 100 || (probability > 0 && Random.nextInt(100) < probability))
-            val sent = if (useQuote) {
-                runCatching {
-                    AiChat.sendQuotedOrMentioned(talker, sender, msgId, createTime, answer)
-                }.getOrDefault(false)
-            } else {
-                runCatching { WeMessageApi.sendText(talker, answer) }.getOrDefault(false)
+                val useQuote = sender.isNotBlank() &&
+                    (probability >= 100 || (probability > 0 && Random.nextInt(100) < probability))
+                val sent = if (useQuote) {
+                    runCatching {
+                        AiChat.sendQuotedOrMentioned(talker, sender, msgId, createTime, answer)
+                    }.getOrDefault(false)
+                } else {
+                    runCatching { WeMessageApi.sendText(talker, answer) }.getOrDefault(false)
+                }
+                WeLogger.i(
+                    TAG,
+                    "reply trigger=$trigger talker=$talker sender=$sender quoted=$useQuote sent=$sent",
+                )
+            } finally {
+                runCatching { wakeLock?.release() }
             }
-            WeLogger.i(
-                TAG,
-                "reply trigger=$trigger talker=$talker sender=$sender quoted=$useQuote sent=$sent",
-            )
         }
     }
+
+    private fun acquireReplyWakeLock(): PowerManager.WakeLock? = runCatching {
+        val pm = HostInfo.application.getSystemService(Context.POWER_SERVICE) as PowerManager
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xfeng:ai-reply").apply {
+            setReferenceCounted(false)
+            acquire(REPLY_WAKE_LOCK_TIMEOUT_MILLIS)
+        }
+    }.getOrNull()
 
     private fun triggerEnabled(trigger: ReplyTrigger): Boolean = when (trigger) {
         ReplyTrigger.AT -> replyEnabled()
