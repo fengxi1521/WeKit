@@ -15,7 +15,6 @@ object FeatureCategoryIds {
     const val PROFILE = "profile"
     const val DEBUG = "debug"
     const val ENTERTAIN = "entertain"
-    const val BOT = "bot"
     const val BATCH = "batch"
     const val HOME_SCREEN_MENU = "home_screen_menu"
     const val CONTACT_DETAILS = "contact_details"
@@ -36,7 +35,6 @@ object FeatureCategoryIds {
         PROFILE,
         DEBUG,
         ENTERTAIN,
-        BOT,
         BATCH,
         HOME_SCREEN_MENU,
         CONTACT_DETAILS,
