@@ -597,6 +597,8 @@ object ConversationAggregation : ClickableFeature(),
         ).use { it.moveToFirst() }
 
     private fun startRefreshThread() {
+        // 重复进入时先结束旧线程, 避免异常重入后遗留后台线程持续跑查询。
+        stopRefreshThread()
         val thread = HandlerThread("xfeng-folder-refresh").also {
             it.start()
             refreshThread = it
@@ -636,6 +638,9 @@ object ConversationAggregation : ClickableFeature(),
             // Nothing to reconcile when no folder exists. Explicit create/delete paths invalidate
             // the cache first, so they still reconcile normally.
             if (foldersCache?.isEmpty() == true) return@hookAfter
+            // 每次从聊天返回首页都全量对齐一次代价很高(群多时是整表扫描), 按与响应式更新相同的
+            // 间隔节流; 首次进入 lastReconcileAt 为 0, 仍会正常执行。
+            if (!shouldReconcileNow()) return@hookAfter
             syncFoldersToDatabase()
         }
     }
