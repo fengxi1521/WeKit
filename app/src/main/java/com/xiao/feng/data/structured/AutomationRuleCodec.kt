@@ -23,6 +23,21 @@ private fun <T> ruleGroup(enabled: Boolean?, vararg fields: Any?, decode: (Boole
 private fun timeRule(enabled: Boolean?, start: Int?, end: Int?): AutomationTimeRangeRule? =
     ruleGroup(enabled, start, end) { AutomationTimeRangeRule(it, start!!, end!!) }
 
+/** 旧版红包延迟没有最小值列, 缺失时按 0 解码, 不视为脏数据。 */
+private fun delayRule(
+    enabled: Boolean?,
+    baseMs: String?,
+    maxMs: String?,
+    minMs: String?,
+): RedPacketSettings.DelayRule? {
+    if (enabled == null) {
+        require(baseMs == null && maxMs == null && minMs == null) { "Inherited delay rule has stored values" }
+        return null
+    }
+    require(baseMs != null && maxMs != null) { "Stored delay rule is incomplete" }
+    return RedPacketSettings.DelayRule(enabled, baseMs, maxMs, minMs ?: "0")
+}
+
 private fun keywordRule(enabled: Boolean?, mode: String?, regex: String?, ignoreCase: Boolean?, strings: List<String>): AutomationKeywordRule? {
     require(enabled != null || strings.isEmpty()) { "Inherited keyword rule has stored keywords" }
     return ruleGroup(enabled, mode, regex, ignoreCase) {
@@ -118,6 +133,7 @@ fun RedPacketSettings.RuleOverrides.toEntity(scopeType: String, talkerId: String
         delayEnabled = delay?.enabled,
         delayBaseMs = delay?.baseMs,
         delayRandomRangeMs = delay?.randomRangeMs,
+        delayRandomMinMs = delay?.randomMinMs,
         notificationEnabled = notification?.enabled,
         replyEnabled = autoReply?.enabled,
         replyText = autoReply?.text,
@@ -143,7 +159,7 @@ fun RedPacketRuleEntity.toOverrides(keywords: List<RedPacketKeywordEntity>): Red
         keyword = keywordRule(keywordEnabled, keywordMode, keywordRegex, keywordIgnoreCase, keywords.filter { it.ruleKind == "KEYWORD" }.sortedBy { it.position }.map { it.text }),
         skipKeyword = keywordRule(skipKeywordEnabled, skipKeywordMode, skipKeywordRegex, skipKeywordIgnoreCase, keywords.filter { it.ruleKind == "SKIP_KEYWORD" }.sortedBy { it.position }.map { it.text }),
         pause = pauseRule(pauseEnabled, pauseKeywordMode, pauseKeywordRegex, pauseKeywordIgnoreCase, pauseSeconds, keywords.filter { it.ruleKind == "PAUSE" }.sortedBy { it.position }.map { it.text }),
-        delay = ruleGroup(delayEnabled, delayBaseMs, delayRandomRangeMs) { RedPacketSettings.DelayRule(it, delayBaseMs!!, delayRandomRangeMs!!) },
+        delay = delayRule(delayEnabled, delayBaseMs, delayRandomRangeMs, delayRandomMinMs),
         notification = notificationEnabled?.let(::AutomationToggleRule),
         autoReply = ruleGroup(replyEnabled, replyText) {
             val replies = keywords.filter { keyword -> keyword.ruleKind == "REPLY" }

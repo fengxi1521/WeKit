@@ -430,10 +430,14 @@ fun SegmentedColumnScope.delayItems(
     onBaseChange: (String) -> Unit,
     onRandomRangeChange: (String) -> Unit,
     onEditText: (PaymentTextEditMode) -> Unit,
+    randomMinMs: String = "",
+    onRandomMinChange: ((String) -> Unit)? = null,
     @androidx.annotation.StringRes baseTitleRes: Int = R.string.automation_base_delay_ms,
     @androidx.annotation.StringRes randomTitleRes: Int = R.string.automation_random_delay_ms,
+    @androidx.annotation.StringRes randomMinTitleRes: Int = R.string.automation_extra_delay_min_ms,
 ) {
     val digitFilter: (String) -> String = { it.filter(Char::isDigit).take(maxDigits) }
+    val onMinChange = onRandomMinChange
 
     item(key = "delay_base", animatedVisibility = visible) {
         val baseTitle = stringResource(baseTitleRes)
@@ -454,6 +458,28 @@ fun SegmentedColumnScope.delayItems(
                 )
             },
         )
+    }
+    if (onMinChange != null) {
+        item(key = "delay_random_min", animatedVisibility = visible) {
+            val minTitle = stringResource(randomMinTitleRes)
+            PaymentValueRow(
+                title = minTitle,
+                value = randomMinMs,
+                enabled = editable,
+                valueHint = "0",
+                onClick = {
+                    onEditText(
+                        PaymentTextEditMode(
+                            title = minTitle,
+                            initial = randomMinMs,
+                            keyboardType = KeyboardType.Number,
+                            filter = digitFilter,
+                            onCommit = onMinChange,
+                        )
+                    )
+                },
+            )
+        }
     }
     item(key = "delay_random", animatedVisibility = visible) {
         val randomTitle = stringResource(randomTitleRes)

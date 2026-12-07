@@ -94,7 +94,10 @@ object RedPacketSettings {
     data class DelayRule(
         val enabled: Boolean = false,
         val baseMs: String = "0",
-        val randomRangeMs: String = "0"
+        /** 额外随机延迟的最大值。 */
+        val randomRangeMs: String = "0",
+        /** 额外随机延迟的最小值; 实际额外延迟在 [randomMinMs, randomRangeMs] 之间。 */
+        val randomMinMs: String = "0",
     )
 
     /** 一条随机回复: 文字 + 可选附带的表情包。 */
@@ -199,12 +202,15 @@ object RedPacketSettings {
         fun delayMillis(): Long {
             if (!delay.enabled) return 0L
             val base = (delay.baseMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
-            val range = (delay.randomRangeMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
-            if (range == 0L) return base
-            val safeRange = range.coerceAtMost(Long.MAX_VALUE - 1)
-            // 只在基础延迟上做正向随机, 实际延迟落在 base ~ base + range。
-            val offset = Random.nextLong(0, safeRange + 1)
-            return base + offset
+            val low = (delay.randomMinMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+            val high = (delay.randomRangeMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+            if (low == 0L && high == 0L) return base
+            val min = minOf(low, high)
+            val max = maxOf(low, high)
+            val safeMax = max.coerceAtMost(Long.MAX_VALUE - 1)
+            // 基础延迟不变, 只在这个基础上叠加 [min, max] 的额外延迟。
+            val extra = if (min == safeMax) min else Random.nextLong(min, safeMax + 1)
+            return base + extra
         }
 
         fun isInActiveTime(now: Calendar = Calendar.getInstance()): Boolean = timeRange.matches(now)
@@ -1210,11 +1216,14 @@ object RedPacketSettings {
                         title = stringResource(R.string.payment_red_packet_delay),
                         summary = if (rules.delay.enabled) {
                             val base = rules.delay.baseMs.toLongOrNull() ?: 0L
-                            val range = rules.delay.randomRangeMs.toLongOrNull() ?: 0L
+                            val low = (rules.delay.randomMinMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+                            val high = (rules.delay.randomRangeMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+                            val min = minOf(low, high)
+                            val max = maxOf(low, high)
                             stringResource(
                                 R.string.payment_red_packet_delay_range,
-                                base,
-                                base + range,
+                                base + min,
+                                base + max,
                             )
                         } else {
                             stringResource(R.string.payment_red_packet_immediate)
@@ -1242,8 +1251,12 @@ object RedPacketSettings {
                         onChange(RuleKey.DELAY, rules.copy(delay = rules.delay.copy(randomRangeMs = it)))
                     },
                     onEditText = onEditText,
-                    baseTitleRes = R.string.automation_min_delay_ms,
-                    randomTitleRes = R.string.automation_extra_delay_ms,
+                    randomMinMs = rules.delay.randomMinMs,
+                    onRandomMinChange = {
+                        onChange(RuleKey.DELAY, rules.copy(delay = rules.delay.copy(randomMinMs = it)))
+                    },
+                    randomTitleRes = R.string.automation_extra_delay_max_ms,
+                    randomMinTitleRes = R.string.automation_extra_delay_min_ms,
                 )
 
                 item(key = "notification") {
@@ -1663,6 +1676,9 @@ object RedPacketSettings {
                 return context.getString(R.string.automation_invalid_base_delay)
             }
             if (rules.delay.randomRangeMs.toLongOrNull() == null) {
+                return context.getString(R.string.automation_invalid_random_delay)
+            }
+            if (rules.delay.randomMinMs.toLongOrNull() == null) {
                 return context.getString(R.string.automation_invalid_random_delay)
             }
         }

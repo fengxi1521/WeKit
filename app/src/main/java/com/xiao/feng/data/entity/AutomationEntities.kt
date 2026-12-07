@@ -37,6 +37,8 @@ data class RedPacketRuleEntity(
     val delayEnabled: Boolean? = null,
     val delayBaseMs: String? = null,
     val delayRandomRangeMs: String? = null,
+    /** 额外随机延迟的最小值; 旧行没有该列, 读取时按 0 处理。 */
+    val delayRandomMinMs: String? = null,
     val notificationEnabled: Boolean? = null,
     val replyEnabled: Boolean? = null,
     val replyText: String? = null,
