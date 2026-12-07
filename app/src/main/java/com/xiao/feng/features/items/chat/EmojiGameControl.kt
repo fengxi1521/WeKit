@@ -234,7 +234,8 @@ object EmojiGameControl : ClickableFeature(), IResolveDex {
             if (stealthMode) {
                 result = null
 
-                val value = if (isDice && presetDice in 0..5) {
+                val usesPreset = isDice && presetDice in 0..5
+                val value = if (usesPreset) {
                     // 已提前设定点数: 直接发对应结果, 不依赖传感器。
                     presetDice
                 } else {
@@ -244,15 +245,18 @@ object EmojiGameControl : ClickableFeature(), IResolveDex {
                 }
                 if (isDice) valDice = value else valMorra = value
 
-                val name = if (isDice) DiceFace.entries[value].chineseName
-                else activity.localizedChatString(MorraType.entries[value].nameRes)
-                showToast(
-                    activity,
-                    activity.localizedChatString(
-                        if (isDice) R.string.chat_emoji_game_dice_result else R.string.chat_emoji_game_morra_result,
-                        name,
-                    ),
-                )
+                // 预设点数时不弹 toast, 避免录屏/录视频时暴露。
+                if (!usesPreset) {
+                    val name = if (isDice) DiceFace.entries[value].chineseName
+                    else activity.localizedChatString(MorraType.entries[value].nameRes)
+                    showToast(
+                        activity,
+                        activity.localizedChatString(
+                            if (isDice) R.string.chat_emoji_game_dice_result else R.string.chat_emoji_game_morra_result,
+                            name,
+                        ),
+                    )
+                }
 
                 invokeOriginalMethod()
             } else {
