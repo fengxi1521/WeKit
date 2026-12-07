@@ -3588,6 +3588,9 @@
     <string name="automation_delay_summary">Base %1$s ms, random offset ±%2$s ms</string>
     <string name="automation_base_delay_ms">Base delay (milliseconds)</string>
     <string name="automation_random_delay_ms">Random offset range (±milliseconds)</string>
+    <string name="automation_min_delay_ms">Minimum delay (milliseconds)</string>
+    <string name="automation_extra_delay_ms">Extra random delay up to (milliseconds)</string>
+    <string name="payment_red_packet_delay_range">Delay %1$s–%2$s ms</string>
     <string name="automation_invalid_base_delay">Enter a valid base delay</string>
     <string name="automation_invalid_random_delay">Enter a valid random offset range</string>
     <string name="automation_notification_disabled">Do not show notifications</string>

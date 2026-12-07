@@ -3635,6 +3635,9 @@
     <string name="automation_delay_summary">基础 %1$s ms, 随机偏移 ±%2$s ms</string>
     <string name="automation_base_delay_ms">基础延迟 (毫秒)</string>
     <string name="automation_random_delay_ms">随机偏移范围 (±毫秒)</string>
+    <string name="automation_min_delay_ms">最小延迟 (毫秒)</string>
+    <string name="automation_extra_delay_ms">随机增加上限 (毫秒)</string>
+    <string name="payment_red_packet_delay_range">延迟 %1$s ~ %2$s ms</string>
     <string name="automation_invalid_base_delay">请输入有效的基础延迟</string>
     <string name="automation_invalid_random_delay">请输入有效的随机偏移范围</string>
     <string name="automation_notification_disabled">不显示通知</string>
