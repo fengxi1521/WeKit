@@ -2147,7 +2147,9 @@
     <string name="chat_emoji_game_dice_result">骰子：%1$s</string>
     <string name="chat_emoji_game_morra_result">猜拳：%1$s</string>
     <string name="chat_emoji_game_stealth">隱蔽模式</string>
-    <string name="chat_emoji_game_stealth_description">根據設備陀螺儀狀態選擇發送內容</string>
+    <string name="chat_emoji_game_stealth_description">隱蔽模式下點擊直接發送；骰子可預先設定點數，未設定則依裝置陀螺儀狀態選擇</string>
+    <string name="chat_emoji_game_dice_preset">骰子預設點數</string>
+    <string name="chat_emoji_game_preset_auto">自動</string>
     <string name="chat_emoji_game_invalid_input">輸入格式錯誤！</string>
     <string name="chat_send_failed">發送失敗</string>
     <string name="chat_emoji_game_select_dice">選擇骰子點數</string>

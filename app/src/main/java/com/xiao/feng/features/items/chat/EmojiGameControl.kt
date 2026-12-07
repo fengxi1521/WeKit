@@ -12,6 +12,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,6 +84,8 @@ object EmojiGameControl : ClickableFeature(), IResolveDex {
     private var valDice = 0
 
     private var stealthMode by prefOption("emoji_game_stealth", false)
+    // -1 = 自动(按陀螺仪), 0..5 = 预设骰子点数(1~6)
+    private var presetDice by prefOption("emoji_game_stealth_dice_preset", -1)
 
     private enum class MorraType(@StringRes val nameRes: Int) {
         SCISSORS(R.string.chat_emoji_game_scissors),
@@ -230,10 +233,15 @@ object EmojiGameControl : ClickableFeature(), IResolveDex {
 
             if (stealthMode) {
                 result = null
-                ensureSensorAlive(10000L)
 
-                val (ax, ay, az) = latestAccel.let { Triple(it[0], it[1], it[2]) }
-                val value = mapToValue(ax, ay, az, isDice)
+                val value = if (isDice && presetDice in 0..5) {
+                    // 已提前设定点数: 直接发对应结果, 不依赖传感器。
+                    presetDice
+                } else {
+                    ensureSensorAlive(10000L)
+                    val (ax, ay, az) = latestAccel.let { Triple(it[0], it[1], it[2]) }
+                    mapToValue(ax, ay, az, isDice)
+                }
                 if (isDice) valDice = value else valMorra = value
 
                 val name = if (isDice) DiceFace.entries[value].chineseName
@@ -267,17 +275,50 @@ object EmojiGameControl : ClickableFeature(), IResolveDex {
             AlertDialogContent(
                 title = { Text(stringResource(R.string.feature_emoji_game_control_name)) },
                 text = {
-                    var stealthInput by remember { mutableStateOf(stealthMode) }
+                    DefaultColumn {
+                        var stealthInput by remember { mutableStateOf(stealthMode) }
+                        var presetInput by remember { mutableIntStateOf(presetDice) }
 
-                    SwitchWidget(
-                        title = stringResource(R.string.chat_emoji_game_stealth),
-                        description = stringResource(R.string.chat_emoji_game_stealth_description),
-                        checked = stealthInput,
-                        onCheckedChange = {
-                            stealthInput = it
-                            stealthMode = it
-                        },
-                    )
+                        SwitchWidget(
+                            title = stringResource(R.string.chat_emoji_game_stealth),
+                            description = stringResource(R.string.chat_emoji_game_stealth_description),
+                            checked = stealthInput,
+                            onCheckedChange = {
+                                stealthInput = it
+                                stealthMode = it
+                            },
+                        )
+
+                        if (stealthInput) {
+                            Text(
+                                stringResource(R.string.chat_emoji_game_dice_preset),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                (listOf(-1) + (0..5).toList()).forEach { value ->
+                                    FilterChip(
+                                        selected = presetInput == value,
+                                        onClick = {
+                                            presetInput = value
+                                            presetDice = value
+                                        },
+                                        label = {
+                                            Text(
+                                                if (value < 0) {
+                                                    stringResource(R.string.chat_emoji_game_preset_auto)
+                                                } else {
+                                                    DiceFace.entries[value].chineseName
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 },
                 dismissButton = {
                     TextButton(onDismiss) { Text(stringResource(R.string.dialog_close)) }

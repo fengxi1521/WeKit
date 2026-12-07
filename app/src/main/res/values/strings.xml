@@ -2257,7 +2257,9 @@
     <string name="chat_emoji_game_dice_result">Dice: %1$s</string>
     <string name="chat_emoji_game_morra_result">Rock paper scissors: %1$s</string>
     <string name="chat_emoji_game_stealth">Stealth mode</string>
-    <string name="chat_emoji_game_stealth_description">Choose the result based on the device’s gyroscope state</string>
+    <string name="chat_emoji_game_stealth_description">Send directly when tapping in stealth mode; dice can use a preset face, otherwise chosen by the device’s gyroscope</string>
+    <string name="chat_emoji_game_dice_preset">Dice preset</string>
+    <string name="chat_emoji_game_preset_auto">Auto</string>
     <string name="chat_emoji_game_invalid_input">Invalid input format</string>
     <string name="chat_send_failed">Send failed</string>
     <string name="chat_emoji_game_select_dice">Select a dice value</string>
