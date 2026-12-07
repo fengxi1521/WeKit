@@ -382,7 +382,7 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
             currentRedPacketMap[sendId] = info
 
             val delayTime = settings.delayMillis()
-            WeLogger.i(TAG, "resolved delay: ${delayTime}ms (sendId=$sendId)")
+            WeLogger.i(TAG, "resolved delay: ${delayTime}ms talker=$talker (sendId=$sendId)")
 
             if (delayTime <= 0L) {
                 // 竞速场景: 没有配置延时就地在当前线程入队, 省掉一次协程调度。

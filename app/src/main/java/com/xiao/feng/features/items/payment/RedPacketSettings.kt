@@ -202,8 +202,9 @@ object RedPacketSettings {
             val range = (delay.randomRangeMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
             if (range == 0L) return base
             val safeRange = range.coerceAtMost(Long.MAX_VALUE - 1)
-            val offset = Random.nextLong(-safeRange, safeRange + 1)
-            return (base + offset).coerceAtLeast(0L)
+            // 只在基础延迟上做正向随机, 实际延迟落在 base ~ base + range。
+            val offset = Random.nextLong(0, safeRange + 1)
+            return base + offset
         }
 
         fun isInActiveTime(now: Calendar = Calendar.getInstance()): Boolean = timeRange.matches(now)
@@ -1208,10 +1209,12 @@ object RedPacketSettings {
                     PaymentRuleRow(
                         title = stringResource(R.string.payment_red_packet_delay),
                         summary = if (rules.delay.enabled) {
+                            val base = rules.delay.baseMs.toLongOrNull() ?: 0L
+                            val range = rules.delay.randomRangeMs.toLongOrNull() ?: 0L
                             stringResource(
-                                R.string.automation_delay_summary,
-                                rules.delay.baseMs.ifBlank { "0" },
-                                rules.delay.randomRangeMs.ifBlank { "0" },
+                                R.string.payment_red_packet_delay_range,
+                                base,
+                                base + range,
                             )
                         } else {
                             stringResource(R.string.payment_red_packet_immediate)
@@ -1239,6 +1242,8 @@ object RedPacketSettings {
                         onChange(RuleKey.DELAY, rules.copy(delay = rules.delay.copy(randomRangeMs = it)))
                     },
                     onEditText = onEditText,
+                    baseTitleRes = R.string.automation_min_delay_ms,
+                    randomTitleRes = R.string.automation_extra_delay_ms,
                 )
 
                 item(key = "notification") {

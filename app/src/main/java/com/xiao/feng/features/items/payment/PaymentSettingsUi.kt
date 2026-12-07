@@ -430,11 +430,13 @@ fun SegmentedColumnScope.delayItems(
     onBaseChange: (String) -> Unit,
     onRandomRangeChange: (String) -> Unit,
     onEditText: (PaymentTextEditMode) -> Unit,
+    @androidx.annotation.StringRes baseTitleRes: Int = R.string.automation_base_delay_ms,
+    @androidx.annotation.StringRes randomTitleRes: Int = R.string.automation_random_delay_ms,
 ) {
     val digitFilter: (String) -> String = { it.filter(Char::isDigit).take(maxDigits) }
 
     item(key = "delay_base", animatedVisibility = visible) {
-        val baseTitle = stringResource(R.string.automation_base_delay_ms)
+        val baseTitle = stringResource(baseTitleRes)
         PaymentValueRow(
             title = baseTitle,
             value = baseMs,
@@ -454,7 +456,7 @@ fun SegmentedColumnScope.delayItems(
         )
     }
     item(key = "delay_random", animatedVisibility = visible) {
-        val randomTitle = stringResource(R.string.automation_random_delay_ms)
+        val randomTitle = stringResource(randomTitleRes)
         PaymentValueRow(
             title = randomTitle,
             value = randomRangeMs,
