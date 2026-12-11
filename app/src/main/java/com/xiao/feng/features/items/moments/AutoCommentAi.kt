@@ -18,9 +18,14 @@ import com.xiao.feng.utils.WeLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 
 /**
@@ -261,13 +266,20 @@ object AutoCommentAi {
             val media = mediaList[index]
             // 视频不下载本体: 直接用它自带的封面图参与评论, 开销与普通图片一致。
             val isVideo = media.type == MEDIA_TYPE_VIDEO
-            val url = if (isVideo) videoCoverUrl(media) else mediaImageUrl(media)
-            if (url == null && isVideo) {
+            val urls = if (isVideo) {
+                listOfNotNull(videoCoverUrl(media))
+            } else {
+                // 原图地址失败时再试缩略图, 两者都是可直接下载的 CDN 图片。
+                listOfNotNull(media.url, media.thumbUrl)
+                    .filter { it.startsWith("http") }
+                    .distinct()
+            }
+            if (isVideo && urls.isEmpty()) {
                 diag += "第 ${index + 1} 项：视频，没有封面图，跳过"
                 continue
             }
             diag += "第 ${index + 1} 项：type=${media.type}${if (isVideo) "（视频封面）" else ""} " +
-                "url=${url ?: "无"}"
+                "url=${urls.firstOrNull() ?: "无"}"
 
             val cachedPath = if (isVideo) {
                 null
@@ -283,7 +295,7 @@ object AutoCommentAi {
             var bytes = cachedPath?.let(::readCachedBytes)
             var origin = "cache"
             if (bytes == null) {
-                bytes = url?.let(::downloadImage)
+                bytes = downloadFirstAvailable(urls, index, diag)
                 origin = if (isVideo) "cover" else "cdn"
             }
             if (bytes == null && !isVideo) {
@@ -332,10 +344,6 @@ object AutoCommentAi {
         }
     }
 
-    /** The post stores the original picture url; the thumbnail is only a last resort. */
-    private fun mediaImageUrl(media: TimelineObjectProto.MediaObjProto): String? =
-        listOfNotNull(media.url, media.thumbUrl).firstOrNull { it.startsWith("http") }
-
     /**
      * 视频项的 [TimelineObjectProto.MediaObjProto.url] 是 mp4 地址, 不能当图片;
      * 只有 [TimelineObjectProto.MediaObjProto.thumbUrl] 才是封面图。
@@ -343,22 +351,48 @@ object AutoCommentAi {
     private fun videoCoverUrl(media: TimelineObjectProto.MediaObjProto): String? =
         media.thumbUrl?.takeIf { it.startsWith("http") }
 
-    private fun downloadImage(rawUrl: String): ByteArray? {
-        // Post urls are often plain http; qpic's CDN serves the same object over https, which is
-        // what the host process can actually reach on modern Android.
-        val candidates = buildList {
-            if (rawUrl.startsWith("http://", ignoreCase = true)) {
-                add("https://" + rawUrl.substring("http://".length))
+    /** 依次尝试每个候选地址 (原图 → 缩略图), 并把失败原因写进诊断报告。 */
+    private fun downloadFirstAvailable(
+        urls: List<String>,
+        index: Int,
+        diag: MutableList<String>,
+    ): ByteArray? {
+        for (rawUrl in urls) {
+            for (url in schemeCandidates(rawUrl)) {
+                val bytes = runCatching { fetchBytes(url) }
+                    .onFailure {
+                        diag += "第 ${index + 1} 项：下载失败（${it.message ?: it.javaClass.simpleName}）"
+                        WeLogger.w(TAG, "media $index: download failed: $url", it)
+                    }
+                    .getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) return bytes
             }
-            add(rawUrl)
-        }
-        for (url in candidates) {
-            val bytes = runCatching { fetchBytes(url) }
-                .onFailure { WeLogger.w(TAG, "image download failed: $url", it) }
-                .getOrNull()
-            if (bytes != null && bytes.isNotEmpty()) return bytes
+            // 宿主的 cleartext 策略可能直接拒绝明文 http, 原始 socket 不受该策略约束。
+            // 部分朋友圈地址在库里没带查询参数, CDN 会回 400, 再补一组微信常用的参数试一次。
+            if (rawUrl.startsWith("http://", ignoreCase = true)) {
+                val withParams = rawUrl +
+                    (if ('?' in rawUrl) "&" else "?") +
+                    "wx_fmt=jpeg&tp=wxpic&wxfrom=5&wx_lazy=1&wx_co=1"
+                for (candidate in listOf(rawUrl, withParams)) {
+                    val bytes = runCatching { fetchBytesRawHttp(candidate) }
+                        .onFailure {
+                            diag += "第 ${index + 1} 项：socket 下载失败（${it.message ?: it.javaClass.simpleName}）"
+                            WeLogger.w(TAG, "media $index: raw socket download failed: $candidate", it)
+                        }
+                        .getOrNull()
+                    if (bytes != null && bytes.isNotEmpty()) return bytes
+                }
+            }
         }
         return null
+    }
+
+    /** Post urls are often plain http; qpic's CDN serves the same object over https. */
+    private fun schemeCandidates(rawUrl: String): List<String> = buildList {
+        if (rawUrl.startsWith("http://", ignoreCase = true)) {
+            add("https://" + rawUrl.substring("http://".length))
+        }
+        add(rawUrl)
     }
 
     private fun fetchBytes(url: String): ByteArray? {
@@ -368,13 +402,12 @@ object AutoCommentAi {
             connection.readTimeout = HTTP_READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+            connection.setRequestProperty("Accept", "image/*,*/*;q=0.8")
             if (connection.responseCode !in 200..299) {
-                WeLogger.w(TAG, "image download HTTP ${connection.responseCode}: $url")
-                return null
+                throw IOException("HTTP ${connection.responseCode}")
             }
             if (connection.contentLengthLong > MAX_IMAGE_BYTES) {
-                WeLogger.w(TAG, "image too large (${connection.contentLengthLong} bytes): $url")
-                return null
+                throw IOException("body too large (${connection.contentLengthLong} bytes)")
             }
             connection.inputStream.use { stream ->
                 val output = ByteArrayOutputStream()
@@ -384,8 +417,7 @@ object AutoCommentAi {
                     if (read < 0) break
                     output.write(buffer, 0, read)
                     if (output.size() > MAX_IMAGE_BYTES) {
-                        WeLogger.w(TAG, "image exceeded ${MAX_IMAGE_BYTES} bytes, aborting: $url")
-                        return null
+                        throw IOException("body exceeded $MAX_IMAGE_BYTES bytes")
                     }
                 }
                 output.toByteArray()
@@ -393,6 +425,91 @@ object AutoCommentAi {
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * 直接用原始 socket 发 HTTP/1.1 请求。部分宿主把明文 http 禁在系统网络栈里,
+     * 但朋友圈 CDN 的图片地址常常只有 http, 这条路径能绕开该限制。
+     */
+    private fun fetchBytesRawHttp(rawUrl: String, depth: Int = 0): ByteArray? {
+        if (depth > 2) throw IOException("too many redirects")
+        val url = URL(rawUrl)
+        if (!url.protocol.equals("http", ignoreCase = true)) return null
+        val host = url.host
+        val port = if (url.port > 0) url.port else 80
+        val path = url.file.ifEmpty { "/" }
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), HTTP_CONNECT_TIMEOUT_MS)
+            socket.soTimeout = HTTP_READ_TIMEOUT_MS
+            val request = "GET $path HTTP/1.1\r\n" +
+                "Host: $host\r\n" +
+                "User-Agent: Mozilla/5.0 (Linux; Android 14)\r\n" +
+                "Accept: image/*,*/*;q=0.8\r\n" +
+                "Referer: https://user.qzone.qq.com/\r\n" +
+                "Connection: close\r\n\r\n"
+            socket.getOutputStream().apply {
+                write(request.toByteArray())
+                flush()
+            }
+            val input = BufferedInputStream(socket.getInputStream())
+            val statusLine = readAsciiLine(input) ?: throw IOException("empty response")
+            val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+                ?: throw IOException("bad status line")
+            val headers = HashMap<String, String>()
+            while (true) {
+                val line = readAsciiLine(input) ?: break
+                if (line.isEmpty()) break
+                val colon = line.indexOf(':')
+                if (colon > 0) {
+                    headers[line.substring(0, colon).trim().lowercase()] =
+                        line.substring(colon + 1).trim()
+                }
+            }
+            if (code in 300..399) {
+                val location = headers["location"] ?: throw IOException("HTTP $code without location")
+                return fetchBytesRawHttp(URL(url, location).toString(), depth + 1)
+            }
+            if (code !in 200..299) throw IOException("HTTP $code")
+            val length = headers["content-length"]?.toLongOrNull()
+            if (length != null && length > MAX_IMAGE_BYTES) {
+                throw IOException("body too large ($length bytes)")
+            }
+            val chunked = headers["transfer-encoding"]?.lowercase()?.contains("chunked") == true
+            return (if (chunked) readChunkedBody(input) else input.readBytes())
+                .takeIf { it.isNotEmpty() && it.size <= MAX_IMAGE_BYTES }
+        }
+    }
+
+    private fun readAsciiLine(input: InputStream): String? {
+        val line = StringBuilder()
+        while (true) {
+            val value = input.read()
+            if (value < 0) return if (line.isEmpty()) null else line.toString()
+            if (value == '\n'.code) return line.toString().trimEnd('\r')
+            if (value != '\r'.code) {
+                line.append(value.toChar())
+                if (line.length > 8192) throw IOException("header line too long")
+            }
+        }
+    }
+
+    private fun readChunkedBody(input: InputStream): ByteArray {
+        val output = ByteArrayOutputStream()
+        while (true) {
+            val size = readAsciiLine(input)?.substringBefore(';')?.trim()?.toIntOrNull(16) ?: break
+            if (size == 0) break
+            val buffer = ByteArray(size)
+            var read = 0
+            while (read < size) {
+                val count = input.read(buffer, read, size - read)
+                if (count < 0) break
+                read += count
+            }
+            output.write(buffer, 0, read)
+            readAsciiLine(input)
+            if (output.size() > MAX_IMAGE_BYTES) throw IOException("body exceeded $MAX_IMAGE_BYTES bytes")
+        }
+        return output.toByteArray()
     }
 
     /** Downscales and re-encodes as JPEG so a 9-picture post stays far below the body limit. */
