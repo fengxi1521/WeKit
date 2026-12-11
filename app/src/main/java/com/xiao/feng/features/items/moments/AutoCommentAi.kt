@@ -311,6 +311,11 @@ object AutoCommentAi {
                         diag += "第 ${index + 1} 张：微信缓存读取异常（${it.javaClass.simpleName}）"
                         WeLogger.w(TAG, "image $index: host image cache failed", it)
                     }.getOrNull()
+                    if (bytes == null) {
+                        diag += "第 ${index + 1} 张：微信缓存下载失败或超时"
+                    }
+                } else {
+                    diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信下载"
                 }
             }
             if (bytes == null) {

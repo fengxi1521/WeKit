@@ -1913,7 +1913,13 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         // 只有大图确实有内容才算已缓存 (排除 0 字节占位)
         if (imageFileUsable(bigPath)) return bigPath
 
-        val triggered = triggerImageDownload(nativeMedia)
+        // 宿主的 DownloadManager 会往主线程投递任务; 从 IO 线程直接调用可能直接返回 false,
+        // 因此统一切到主线程触发, 再回到当前线程等待文件落地。
+        val triggered = runCatching {
+            withContext(Dispatchers.Main.immediate) { triggerImageDownload(nativeMedia) }
+        }.onFailure {
+            WeLogger.e(TAG, "triggerImageDownload on main failed", it)
+        }.getOrDefault(false)
         WeLogger.i(TAG, "triggerImageDownload returned=$triggered")
 
         if (bigPath != null) {
@@ -1930,6 +1936,17 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
                 delay(intervalMs.milliseconds)
             }
             WeLogger.w(TAG, "timed out waiting for big image after ${timeoutMs}ms: $bigPath (vfsSize=${vfsFileSize(bigPath)})")
+        } else if (thumbPathInit != null) {
+            // 大图路径解析不出来时 (部分未渲染的朋友圈), 等缩略图落地, 避免直接判失败。
+            val start = SystemClock.elapsedRealtime()
+            while (SystemClock.elapsedRealtime() - start < timeoutMs) {
+                if (imageFileUsable(thumbPathInit)) {
+                    WeLogger.i(TAG, "thumb usable after ${SystemClock.elapsedRealtime() - start}ms: $thumbPathInit")
+                    return thumbPathInit
+                }
+                delay(intervalMs.milliseconds)
+            }
+            WeLogger.w(TAG, "timed out waiting for thumb after ${timeoutMs}ms: $thumbPathInit")
         }
         // 超时: 尽量退回可用的缩略图, 避免完全空白
         val thumbPath = runCatching { resolveThumbImagePath(media, nativeMedia) }
