@@ -259,27 +259,34 @@ object AutoCommentAi {
         for (index in mediaList.indices) {
             if (images.size >= limit) break
             val media = mediaList[index]
-            if (media.type == MEDIA_TYPE_VIDEO) {
-                diag += "第 ${index + 1} 张：视频，跳过"
+            // 视频不下载本体: 直接用它自带的封面图参与评论, 开销与普通图片一致。
+            val isVideo = media.type == MEDIA_TYPE_VIDEO
+            val url = if (isVideo) videoCoverUrl(media) else mediaImageUrl(media)
+            if (url == null && isVideo) {
+                diag += "第 ${index + 1} 项：视频，没有封面图，跳过"
                 continue
             }
-            val url = mediaImageUrl(media)
-            diag += "第 ${index + 1} 张：type=${media.type} url=${url ?: "无"}"
+            diag += "第 ${index + 1} 项：type=${media.type}${if (isVideo) "（视频封面）" else ""} " +
+                "url=${url ?: "无"}"
 
-            val cachedPath = runCatching {
-                val nativeMedia = nativeMediaList?.getOrNull(index) ?: return@runCatching null
-                WeMomentsApi.getCachedImagePath(media, nativeMedia)
-            }.onFailure {
-                WeLogger.w(TAG, "image $index: cached path lookup failed", it)
-            }.getOrNull()
+            val cachedPath = if (isVideo) {
+                null
+            } else {
+                runCatching {
+                    val nativeMedia = nativeMediaList?.getOrNull(index) ?: return@runCatching null
+                    WeMomentsApi.getCachedImagePath(media, nativeMedia)
+                }.onFailure {
+                    WeLogger.w(TAG, "image $index: cached path lookup failed", it)
+                }.getOrNull()
+            }
 
             var bytes = cachedPath?.let(::readCachedBytes)
             var origin = "cache"
             if (bytes == null) {
                 bytes = url?.let(::downloadImage)
-                origin = "cdn"
+                origin = if (isVideo) "cover" else "cdn"
             }
-            if (bytes == null) {
+            if (bytes == null && !isVideo) {
                 val nativeMedia = nativeMediaList?.getOrNull(index)
                 if (nativeMedia != null) {
                     origin = "host"
@@ -295,18 +302,18 @@ object AutoCommentAi {
                 }
             }
             if (bytes == null) {
-                diag += "第 ${index + 1} 张：缓存、CDN、原生下载都失败"
-                WeLogger.w(TAG, "image $index: no cached file, no CDN copy and host download failed")
+                diag += "第 ${index + 1} 项：缓存、CDN、原生下载都失败"
+                WeLogger.w(TAG, "media $index: no cached file, no CDN copy and host download failed")
                 continue
             }
             val image = encodeImage(bytes)
             if (image == null) {
-                diag += "第 ${index + 1} 张：解码失败（${bytes.size} 字节）"
-                WeLogger.w(TAG, "image $index: decode/encode failed (${bytes.size} bytes)")
+                diag += "第 ${index + 1} 项：解码失败（${bytes.size} 字节）"
+                WeLogger.w(TAG, "media $index: decode/encode failed (${bytes.size} bytes)")
                 continue
             }
-            diag += "第 ${index + 1} 张：$origin，${bytes.size} 字节"
-            WeLogger.i(TAG, "image $index: using $origin, ${bytes.size} bytes")
+            diag += "第 ${index + 1} 项：$origin，${bytes.size} 字节"
+            WeLogger.i(TAG, "media $index: using $origin, ${bytes.size} bytes")
             images += image
         }
         WeLogger.i(TAG, "collected ${images.size} image(s) for the comment")
@@ -328,6 +335,13 @@ object AutoCommentAi {
     /** The post stores the original picture url; the thumbnail is only a last resort. */
     private fun mediaImageUrl(media: TimelineObjectProto.MediaObjProto): String? =
         listOfNotNull(media.url, media.thumbUrl).firstOrNull { it.startsWith("http") }
+
+    /**
+     * 视频项的 [TimelineObjectProto.MediaObjProto.url] 是 mp4 地址, 不能当图片;
+     * 只有 [TimelineObjectProto.MediaObjProto.thumbUrl] 才是封面图。
+     */
+    private fun videoCoverUrl(media: TimelineObjectProto.MediaObjProto): String? =
+        media.thumbUrl?.takeIf { it.startsWith("http") }
 
     private fun downloadImage(rawUrl: String): ByteArray? {
         // Post urls are often plain http; qpic's CDN serves the same object over https, which is
