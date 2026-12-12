@@ -165,12 +165,20 @@ object LikeAllAuthorMoments : ClickableFeature(), WeMomentsContextMenuApi.IMenuI
         var failed = 0
 
         val seen = mutableSetOf<String>()
-        for (snsInfo in collectOwnedSnsInfos(owner)) {
+        val snsIds = queryOwnedSnsIds(owner)
+        var unresolved = 0
+        for (snsId in snsIds) {
+            // 本地缓存里可能只剩一条 snsId 记录 (正文已被宿主清理), 取不到对象就只能跳过。
+            val snsInfo = WeMomentsApi.getSnsInfoBySnsId(snsId)
+            if (snsInfo == null) {
+                unresolved++
+                continue
+            }
             val tableId = WeMomentsApi.getSnsTableId(snsInfo) ?: continue
             // A pinned Moment is also cached in the SnsInfo table on some hosts; like it once.
             if (!seen.add(tableId)) continue
 
-            if (WeMomentsApi.isDeleted(snsInfo) || WeMomentsApi.isLiked(snsInfo)) {
+            if (WeMomentsApi.isDeleted(snsInfo) || WeMomentsApi.isAd(snsInfo) || WeMomentsApi.isLiked(snsInfo)) {
                 skipped++
                 continue
             }
@@ -186,26 +194,41 @@ object LikeAllAuthorMoments : ClickableFeature(), WeMomentsContextMenuApi.IMenuI
             }
         }
 
-        WeLogger.i(TAG, "like all Moments of $owner: liked=$liked skipped=$skipped failed=$failed")
+        // 置顶朋友圈不在 SnsInfo 表里, 单独补一遍。
+        for (snsInfo in WeMomentsApi.getPinnedSnsInfos(owner)) {
+            val tableId = WeMomentsApi.getSnsTableId(snsInfo) ?: continue
+            if (!seen.add(tableId)) continue
+            if (WeMomentsApi.isDeleted(snsInfo) || WeMomentsApi.isLiked(snsInfo)) {
+                skipped++
+                continue
+            }
+            val result = WeMomentsApi.like(snsInfo)
+            when {
+                !result.success -> failed++
+                result.sent -> {
+                    liked++
+                    delay(likeDelayMillis())
+                }
+                else -> skipped++
+            }
+        }
+
+        WeLogger.i(
+            TAG,
+            "like all Moments of $owner: rows=${snsIds.size} unresolved=$unresolved " +
+                "liked=$liked skipped=$skipped failed=$failed",
+        )
         return LikeSummary(liked, skipped, failed)
     }
 
-    /**
-     * Pinned Moments live in the host's star storage rather than the SnsInfo table (the latter
-     * only yields regular posts), so both sources have to be merged here.
-     */
-    private fun collectOwnedSnsInfos(owner: String): List<Any> =
-        queryOwnedSnsIds(owner).mapNotNull { WeMomentsApi.getSnsInfoBySnsId(it) } +
-                WeMomentsApi.getPinnedSnsInfos(owner)
-
     /** Enumerates the author's regular posts from the local SnsInfo cache. */
     private fun queryOwnedSnsIds(owner: String): List<Long> {
+        // 不在 SQL 里用 sourceType 过滤: 不同来源/版本写入的位不一致, 会把老动态误过滤掉;
+        // 广告与失效动态改由宿主的 isAd()/isDeadSource() 判断。
         val sql = """
             SELECT snsId FROM SnsInfo
             WHERE userName = ?
               AND snsId != 0
-              AND (sourceType & ${WeMomentsApi.ACTIVE_SOURCE_MASK}) != 0
-              AND (sourceType & ${WeMomentsApi.AD_SOURCE_FLAG}) = 0
             ORDER BY createTime DESC
         """.trimIndent()
 
