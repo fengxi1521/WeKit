@@ -297,9 +297,6 @@ object RedPacketSettings {
 
     private var groupBaselineDone: Boolean by prefOption("red_packet_group_baseline_done", false)
 
-    /** 群基线是否已建立; 未建立时不能把任何群当成「新进群」, 否则老群会被误写成不抢红包。 */
-    val groupBaselineReady: Boolean get() = groupBaselineDone
-
     /** 已见过的群聊, 用于识别新进群。 */
     private var knownGroups: Set<String> by prefOption("red_packet_known_groups", emptySet<String>())
 

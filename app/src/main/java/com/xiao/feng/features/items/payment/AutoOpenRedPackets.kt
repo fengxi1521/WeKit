@@ -157,13 +157,19 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         // 也不拉起主进程, 后台红包因此完全检测不到 (用户感知为「后台收不到消息」)。
         // 开启抢红包时强制这类推送回落到 push-to-main, 让主进程正常收消息并写库。
         if (TargetProcesses.currentType == TargetProcess.PUSH) {
+            WeLogger.i(
+                TAG,
+                "push process hooks installed (grabbingEnabled=${grabbingEnabled()})",
+            )
             methodShouldUseLightPush.hookBefore {
                 if (!grabbingEnabled()) return@hookBefore
                 result = false
+                logLightPushOverride()
             }
             methodShouldLaunchToMain.hookBefore {
                 if (!grabbingEnabled()) return@hookBefore
                 result = true
+                logLightPushOverride()
             }
         }
 
@@ -224,8 +230,22 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         val messageType = MessageType.fromCode(type)
         if (messageType?.isRedPacket == true) {
             WeLogger.i(TAG, "detected red packet message; type=$type")
-            handleRedPacket(MessageInfo.fromContentValues(values))
+            handleRedPacket(MessageInfo.fromContentValues(values), "db-insert")
             return
+        }
+        // 诊断: 有些红包类消息(type=49 appmsg)不会被识别成红包, 整条消息静默漏掉。
+        if (type == MessageType.APP.code) {
+            val rawContent = values.getAsString("content")
+            if (rawContent != null &&
+                (rawContent.contains("wxpay://") || rawContent.contains("<wcpayinfo"))
+            ) {
+                WeLogger.w(
+                    TAG,
+                    "appmsg looks like a red packet but was not classified as one " +
+                        "(type=$type, talker=${values.getAsString("talker")}, " +
+                        "process=${TargetProcesses.currentType})",
+                )
+            }
         }
         if (messageType?.isText == true) {
             handlePauseKeywordMessage(values)
@@ -237,15 +257,13 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         if (!grabbingEnabled()) return
         val msgInfo = MessageInfo(message!!)
         if (msgInfo.type?.isRedPacket == true) {
-            handleRedPacket(msgInfo)
+            handleRedPacket(msgInfo, "pre-insert")
         }
     }
 
     /** 新进群保护: 第一次见到的群写入“不抢红包”的会话规则, 之后可在群设置里手动打开。 */
     private fun handleNewContact(values: ContentValues) {
         if (!RedPacketSettings.blockNewGroups) return
-        // 群基线没建好时无从判断新旧, 此时写「不抢」会把老群一并关掉。
-        if (!RedPacketSettings.groupBaselineReady) return
         val username = values.getAsString("username") ?: return
         if (!username.isGroupChatWxId) return
         if (!RedPacketSettings.registerGroup(username)) return
@@ -273,24 +291,27 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
 
             val duration = settings.pause.durationMillis()
             if (duration <= 0L) return
-            // 群聊的 content 前面带着 "发送者wxid:", 用 actualContent 去掉前缀,
-            // 否则 EXACT 模式永远匹配不上, STRING_LIST 还可能误命中 wxid 片段。
-            if (!settings.pause.activeKeywords.matches(msgInfo.actualContent)) return
+            if (!settings.pause.activeKeywords.matches(msgInfo.content)) return
 
             pausedUntilByTalker[msgInfo.talker] = System.currentTimeMillis() + duration
             WeLogger.i(
                 TAG,
-                "paused grabbing for ${duration}ms after keyword message in ${msgInfo.talker} " +
-                    "(sender=${msgInfo.sender}, process=${TargetProcesses.currentType})",
+                "paused grabbing for ${duration}ms after keyword message in ${msgInfo.talker}",
             )
         } catch (e: Throwable) {
             WeLogger.e(TAG, "failed to check pause keyword message", e)
         }
     }
 
-    private fun handleRedPacket(msgInfo: MessageInfo) {
-        if (!grabbingEnabled()) return
+    private fun handleRedPacket(msgInfo: MessageInfo, path: String) {
         val talker = msgInfo.talker
+        // 诊断: 记录每个红包候选以及它来自哪条检测路径, 用于判断是「没检测到」还是「被规则跳过」。
+        WeLogger.i(
+            TAG,
+            "red packet candidate via $path: talker=$talker type=${msgInfo.typeCode} " +
+                "process=${TargetProcesses.currentType}",
+        )
+        if (!grabbingEnabled()) return
         val pausedUntil = pausedUntilFor(talker)
         if (System.currentTimeMillis() < pausedUntil) {
             WeLogger.i(
@@ -325,7 +346,15 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
             }
 
             val nativeUrl = extractXmlParam(xmlContent, "nativeurl")
-            if (nativeUrl.isEmpty()) return
+            if (nativeUrl.isEmpty()) {
+                // 诊断: 拿不到 nativeurl 就完全没有抢的机会, 以前这里静默返回。
+                WeLogger.w(
+                    TAG,
+                    "skipping packet in $talker: nativeurl missing " +
+                        "(content=${content.take(160)})",
+                )
+                return
+            }
 
             val uri = nativeUrl.toUri()
             val msgType = uri.getQueryParameter("msgtype")?.toIntOrNull() ?: 1
@@ -335,13 +364,22 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
             val headImg = extractXmlParam(xmlContent, "headimgurl")
             val nickName = extractXmlParam(xmlContent, "sendertitle")
 
-            if (sendId.isEmpty()) return
+            if (sendId.isEmpty()) {
+                WeLogger.w(TAG, "skipping packet in $talker: sendid missing (nativeUrl=$nativeUrl)")
+                return
+            }
             if (settings.skipKeyword.enabled && settings.skipKeyword.matches(nickName)) {
-                WeLogger.i(TAG, "skipping packet from $sender in $talker: skip keyword matched (nickName=$nickName)")
+                WeLogger.i(
+                    TAG,
+                    "skipping packet from $sender in $talker: skip keyword matched (nickName=$nickName)",
+                )
                 return
             }
             if (!settings.matchesKeyword(nickName)) {
-                WeLogger.i(TAG, "skipping packet from $sender in $talker: keyword did not match (nickName=$nickName)")
+                WeLogger.i(
+                    TAG,
+                    "skipping packet from $sender in $talker: keyword did not match (nickName=$nickName)",
+                )
                 return
             }
 
@@ -401,19 +439,6 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
                 WeLogger.i(TAG, "started delaying for ${delayTime}ms (sendId=$sendId)")
                 scope.launch {
                     delay(delayTime)
-                    // 延迟期间可能刚好命中暂停关键词; 暂停对已经排队的包同样生效, 否则会出现
-                    // 「刚说完暂停关键词, 延迟中的红包还是被抢了」。
-                    val pausedUntil = pausedUntilFor(talker)
-                    if (System.currentTimeMillis() < pausedUntil) {
-                        WeLogger.i(
-                            TAG,
-                            "dropping delayed packet in $talker: paused by keyword " +
-                                "(sendId=$sendId, ${pausedUntil - System.currentTimeMillis()}ms left)",
-                        )
-                        currentRedPacketMap.remove(sendId)
-                        dispatchedSendIds.remove(sendId)
-                        return@launch
-                    }
                     sendReceiveRequest(info)
                 }
             }
@@ -495,7 +520,15 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         val sendId = json.optString("sendId")
         val timingIdentifier = json.optString("timingIdentifier")
 
-        if (timingIdentifier.isNullOrEmpty() || sendId.isNullOrEmpty()) return
+        if (timingIdentifier.isNullOrEmpty() || sendId.isNullOrEmpty()) {
+            // 诊断: 拿到领取回包却没有 timingIdentifier/sendId 时不会发开包请求, 以前静默丢失。
+            WeLogger.w(
+                TAG,
+                "receive response without sendId/timingIdentifier " +
+                    "(sendId=$sendId, timing=$timingIdentifier, retcode=${json.optInt("retcode", -1)})",
+            )
+            return
+        }
 
         val info = currentRedPacketMap[sendId] ?: run {
             WeLogger.e(TAG, "failed to find red packet in map (sendId=$sendId)")
@@ -556,7 +589,10 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         }
 
         val amount = json.optInt("amount", 0)
-        if (amount <= 0) return
+        if (amount <= 0) {
+            WeLogger.w(TAG, "open response with zero amount (sendId=$sendId)")
+            return
+        }
 
         RedPacketSettings.recordGrab(amount.toLong())
         RedPacketGrabTracker.record(info.talker)
@@ -641,6 +677,17 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
             return 0L
         }
         return until
+    }
+
+    /** LightPush 接管日志按分钟节流: 后台消息很密, 不节流会刷满日志。 */
+    @Volatile
+    private var lastLightPushLogAt = 0L
+
+    private fun logLightPushOverride() {
+        val now = System.currentTimeMillis()
+        if (now - lastLightPushLogAt < 60_000L) return
+        lastLightPushLogAt = now
+        WeLogger.i(TAG, "light push overridden: forcing push-to-main so messages reach the db")
     }
 
     private fun newScope() = CoroutineScope(Dispatchers.IO + SupervisorJob())
