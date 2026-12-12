@@ -244,6 +244,8 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
     /** 新进群保护: 第一次见到的群写入“不抢红包”的会话规则, 之后可在群设置里手动打开。 */
     private fun handleNewContact(values: ContentValues) {
         if (!RedPacketSettings.blockNewGroups) return
+        // 群基线没建好时无从判断新旧, 此时写「不抢」会把老群一并关掉。
+        if (!RedPacketSettings.groupBaselineReady) return
         val username = values.getAsString("username") ?: return
         if (!username.isGroupChatWxId) return
         if (!RedPacketSettings.registerGroup(username)) return
@@ -271,12 +273,15 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
 
             val duration = settings.pause.durationMillis()
             if (duration <= 0L) return
-            if (!settings.pause.activeKeywords.matches(msgInfo.content)) return
+            // 群聊的 content 前面带着 "发送者wxid:", 用 actualContent 去掉前缀,
+            // 否则 EXACT 模式永远匹配不上, STRING_LIST 还可能误命中 wxid 片段。
+            if (!settings.pause.activeKeywords.matches(msgInfo.actualContent)) return
 
             pausedUntilByTalker[msgInfo.talker] = System.currentTimeMillis() + duration
             WeLogger.i(
                 TAG,
-                "paused grabbing for ${duration}ms after keyword message in ${msgInfo.talker}",
+                "paused grabbing for ${duration}ms after keyword message in ${msgInfo.talker} " +
+                    "(sender=${msgInfo.sender}, process=${TargetProcesses.currentType})",
             )
         } catch (e: Throwable) {
             WeLogger.e(TAG, "failed to check pause keyword message", e)
@@ -286,8 +291,13 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
     private fun handleRedPacket(msgInfo: MessageInfo) {
         if (!grabbingEnabled()) return
         val talker = msgInfo.talker
-        if (System.currentTimeMillis() < pausedUntilFor(talker)) {
-            WeLogger.i(TAG, "skipping red packet in $talker: grabbing paused by keyword")
+        val pausedUntil = pausedUntilFor(talker)
+        if (System.currentTimeMillis() < pausedUntil) {
+            WeLogger.i(
+                TAG,
+                "skipping red packet in $talker: grabbing paused by keyword, " +
+                    "${pausedUntil - System.currentTimeMillis()}ms left",
+            )
             return
         }
         try {
@@ -327,11 +337,11 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
 
             if (sendId.isEmpty()) return
             if (settings.skipKeyword.enabled && settings.skipKeyword.matches(nickName)) {
-                WeLogger.i(TAG, "skipping packet from $sender in $talker: skip keyword matched")
+                WeLogger.i(TAG, "skipping packet from $sender in $talker: skip keyword matched (nickName=$nickName)")
                 return
             }
             if (!settings.matchesKeyword(nickName)) {
-                WeLogger.i(TAG, "skipping packet from $sender in $talker: keyword did not match")
+                WeLogger.i(TAG, "skipping packet from $sender in $talker: keyword did not match (nickName=$nickName)")
                 return
             }
 
@@ -391,6 +401,19 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
                 WeLogger.i(TAG, "started delaying for ${delayTime}ms (sendId=$sendId)")
                 scope.launch {
                     delay(delayTime)
+                    // 延迟期间可能刚好命中暂停关键词; 暂停对已经排队的包同样生效, 否则会出现
+                    // 「刚说完暂停关键词, 延迟中的红包还是被抢了」。
+                    val pausedUntil = pausedUntilFor(talker)
+                    if (System.currentTimeMillis() < pausedUntil) {
+                        WeLogger.i(
+                            TAG,
+                            "dropping delayed packet in $talker: paused by keyword " +
+                                "(sendId=$sendId, ${pausedUntil - System.currentTimeMillis()}ms left)",
+                        )
+                        currentRedPacketMap.remove(sendId)
+                        dispatchedSendIds.remove(sendId)
+                        return@launch
+                    }
                     sendReceiveRequest(info)
                 }
             }
