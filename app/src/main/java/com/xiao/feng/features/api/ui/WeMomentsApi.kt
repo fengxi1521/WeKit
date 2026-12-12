@@ -1866,20 +1866,25 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
+    /** 最近一次图片抓取的状态, 供朋友圈 AI 评论诊断展示。 */
+    @Volatile
+    var lastImageFetchStatus: String? = null
+        private set
+
     /**
      * 触发微信从 CDN 下载该朋友圈图片的大图 (相当于点击查看大图), 复用微信自己的 DownloadManager。
      * 与视频的 triggerVideoDownload 同构。
      */
-    private fun triggerImageDownload(nativeMedia: Any): Boolean {
+    private fun triggerImageDownload(nativeMedia: Any, downType: Int = 2): Boolean {
         return runCatching {
             val manager = methodGetSnsDownManager.method.invoke(null)
-            WeLogger.i(TAG, "trigger start: managerNull=${manager == null}, looper=${Looper.myLooper()}")
+            WeLogger.i(TAG, "trigger start: managerNull=${manager == null}, downType=$downType, looper=${Looper.myLooper()}")
 
             // 复刻查看大图时的调用: DownloadManager.addDownLoadSns(mediaObj, 2, null, timelineScene)。
             // downType=2 才会选中原图 url (bd4.g, .../0) 并落地 snsb_; downType=1 选的是缩略图 url。
             // decodeElement 传 null (查看大图路径 tryGetSnsBm 亦传 null), 仅需文件落地, 无需解码回调。
-            val result = methodAddDownLoadSns.method.invoke(manager, nativeMedia, 2, null, timelineSourceScene) as? Boolean == true
-            WeLogger.i(TAG, "trigger Moments image download (downType=2): result=$result")
+            val result = methodAddDownLoadSns.method.invoke(manager, nativeMedia, downType, null, timelineSourceScene) as? Boolean == true
+            WeLogger.i(TAG, "trigger Moments image download (downType=$downType): result=$result")
             result
         }.getOrElse {
             WeLogger.e(TAG, "failed to trigger Moments image download", it)
@@ -1911,43 +1916,64 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         )
 
         // 只有大图确实有内容才算已缓存 (排除 0 字节占位)
-        if (imageFileUsable(bigPath)) return bigPath
+        if (imageFileUsable(bigPath)) {
+            lastImageFetchStatus = "已缓存"
+            return bigPath
+        }
 
         // 宿主的 DownloadManager 会往主线程投递任务; 从 IO 线程直接调用可能直接返回 false,
         // 因此统一切到主线程触发, 再回到当前线程等待文件落地。
-        val triggered = runCatching {
-            withContext(Dispatchers.Main.immediate) { triggerImageDownload(nativeMedia) }
+        // 大图路径解析不出来时 (未渲染过的朋友圈) 再触发一次缩略图下载, 保证有东西可等。
+        val bigTriggered = runCatching {
+            withContext(Dispatchers.Main.immediate) { triggerImageDownload(nativeMedia, 2) }
         }.onFailure {
             WeLogger.e(TAG, "triggerImageDownload on main failed", it)
         }.getOrDefault(false)
-        WeLogger.i(TAG, "triggerImageDownload returned=$triggered")
-
-        if (bigPath != null) {
-            val start = SystemClock.elapsedRealtime()
-            var ticks = 0
-            while (SystemClock.elapsedRealtime() - start < timeoutMs) {
-                if (imageFileUsable(bigPath)) {
-                    WeLogger.i(TAG, "big image usable after ${SystemClock.elapsedRealtime() - start}ms: $bigPath (vfsSize=${vfsFileSize(bigPath)})")
-                    return bigPath
-                }
-                if (++ticks % 6 == 0) { // every ~3s
-                    WeLogger.i(TAG, "still waiting (${SystemClock.elapsedRealtime() - start}ms) bigVfsSize=${vfsFileSize(bigPath)}...")
-                }
-                delay(intervalMs.milliseconds)
-            }
-            WeLogger.w(TAG, "timed out waiting for big image after ${timeoutMs}ms: $bigPath (vfsSize=${vfsFileSize(bigPath)})")
-        } else if (thumbPathInit != null) {
-            // 大图路径解析不出来时 (部分未渲染的朋友圈), 等缩略图落地, 避免直接判失败。
-            val start = SystemClock.elapsedRealtime()
-            while (SystemClock.elapsedRealtime() - start < timeoutMs) {
-                if (imageFileUsable(thumbPathInit)) {
-                    WeLogger.i(TAG, "thumb usable after ${SystemClock.elapsedRealtime() - start}ms: $thumbPathInit")
-                    return thumbPathInit
-                }
-                delay(intervalMs.milliseconds)
-            }
-            WeLogger.w(TAG, "timed out waiting for thumb after ${timeoutMs}ms: $thumbPathInit")
+        val thumbTriggered = if (bigPath == null) {
+            runCatching {
+                withContext(Dispatchers.Main.immediate) { triggerImageDownload(nativeMedia, 1) }
+            }.getOrDefault(false)
+        } else {
+            false
         }
+        lastImageFetchStatus = "bigPath=${bigPath != null}, bigTrigger=$bigTriggered, " +
+            "thumbPath=${thumbPathInit != null}, thumbTrigger=$thumbTriggered"
+        WeLogger.i(
+            TAG,
+            "triggerImageDownload returned: big=$bigTriggered thumb=$thumbTriggered bigPath=${bigPath != null}"
+        )
+
+        val start = SystemClock.elapsedRealtime()
+        var ticks = 0
+        while (SystemClock.elapsedRealtime() - start < timeoutMs) {
+            val bigNow = if (imageFileUsable(bigPath)) {
+                bigPath
+            } else {
+                runCatching { resolveBigImagePath(media, nativeMedia) }.getOrNull()
+            }
+            if (imageFileUsable(bigNow)) {
+                WeLogger.i(TAG, "big image usable after ${SystemClock.elapsedRealtime() - start}ms: $bigNow")
+                return bigNow
+            }
+            // 大图路径本身解析不出来时, 退而等待缩略图落地。
+            if (bigPath == null) {
+                val thumbNow = if (imageFileUsable(thumbPathInit)) {
+                    thumbPathInit
+                } else {
+                    runCatching { resolveThumbImagePath(media, nativeMedia) }.getOrNull()
+                }
+                if (imageFileUsable(thumbNow)) {
+                    WeLogger.i(TAG, "thumb usable after ${SystemClock.elapsedRealtime() - start}ms: $thumbNow")
+                    return thumbNow
+                }
+            }
+            if (++ticks % 6 == 0) { // every ~3s
+                WeLogger.i(TAG, "still waiting (${SystemClock.elapsedRealtime() - start}ms) bigVfsSize=${bigPath?.let { vfsFileSize(it) }}...")
+            }
+            delay(intervalMs.milliseconds)
+        }
+        lastImageFetchStatus += ", 等待 ${timeoutMs}ms 超时"
+        WeLogger.w(TAG, "timed out waiting for image after ${timeoutMs}ms: bigPath=$bigPath")
         // 超时: 尽量退回可用的缩略图, 避免完全空白
         val thumbPath = runCatching { resolveThumbImagePath(media, nativeMedia) }
             .onFailure { WeLogger.w(TAG, "ensureImageCached: failed to resolve thumb path", it) }

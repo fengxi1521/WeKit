@@ -58,7 +58,7 @@ object AutoCommentAi {
     private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
     /** Last resort: let the host download the picture the way tapping it would. */
-    private const val HOST_FETCH_TIMEOUT_MS = 10_000L
+    private const val HOST_FETCH_TIMEOUT_MS = 15_000L
 
     /**
      * The shared LLM client allows a 10-minute request — fine for an interactive agent turn, but
@@ -312,7 +312,7 @@ object AutoCommentAi {
                         WeLogger.w(TAG, "image $index: host image cache failed", it)
                     }.getOrNull()
                     if (bytes == null) {
-                        diag += "第 ${index + 1} 张：微信缓存下载失败或超时"
+                        diag += "第 ${index + 1} 张：微信缓存下载失败或超时（${WeMomentsApi.lastImageFetchStatus ?: "无状态"}）"
                     }
                 } else {
                     diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信下载"
