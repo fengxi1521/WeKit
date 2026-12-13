@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -106,6 +110,7 @@ object ConversationAggregation : ClickableFeature(),
     const val FOLDER_PREFIX = "xfeng_folder_"
     private const val FOLDER_CONFIG_MENU_ID = 0x0721C0DE
     private const val REMOVE_FROM_FOLDER_MENU_ID = 777020
+    private const val PIN_CHILD_FOLDER_MENU_ID = 777021
 
     // Order pushes our item to the end of the container's context menu (its own items use 0).
     private const val REMOVE_FROM_FOLDER_MENU_ORDER = 1000
@@ -347,9 +352,16 @@ object ConversationAggregation : ClickableFeature(),
      */
     suspend fun restoreFolderBackup(folders: List<ChatFolder>): Pair<Int, Int> {
         val valid = folders.filter { isFolderId(it.id) && it.name.isNotBlank() }
-        if (valid.isNotEmpty()) {
+        // 备份里的子归拢引用可能指向不存在的归拢或自己, 直接丢掉, 剩下的嵌套关系保留。
+        val knownIds = valid.mapTo(hashSetOf()) { it.id }
+        val sanitized = valid.map { folder ->
+            folder.copy(
+                members = folder.members.filter { !isFolderId(it) || (it != folder.id && it in knownIds) }
+            )
+        }
+        if (sanitized.isNotEmpty()) {
             try {
-                XiaoFengDatabase.instance.conversationCollectionDao().importFolders(valid)
+                XiaoFengDatabase.instance.conversationCollectionDao().importFolders(sanitized)
             } finally {
                 invalidateFolders()
             }
@@ -400,6 +412,47 @@ object ConversationAggregation : ClickableFeature(),
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 WeLogger.e(TAG, "Failed to remove folder member", error)
+                showToast(localizedChatString(R.string.logs_save_failed))
+            }
+        }
+    }
+
+    private fun isFolderRowPinned(folderId: String): Boolean = readFolderRowPinHigh(folderId) != 0L
+
+    private fun readFolderRowPinHigh(folderId: String): Long =
+        WeDatabaseApi.rawQuery(
+            "SELECT ${ConversationTable.FLAG} FROM ${ConversationTable.NAME} " +
+                    "WHERE ${ConversationTable.USERNAME}=? LIMIT 1",
+            arrayOf(folderId)
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) and FLAG_HIGH_MASK else 0L
+        }
+
+    /**
+     * 在父归拢里置顶/取消置顶子归拢。复用微信自己的 setPlacedTop: 它只改 rconversation.flag
+     * 的高位, 而会话列表(包括归拢容器)就是按 flag 倒序排的, 所以置顶行会排到最上面。
+     */
+    private fun toggleChildFolderPin(folderId: String) {
+        val pinned = isFolderRowPinned(folderId)
+        storageScope.launch {
+            try {
+                WeConversationApi.setPinned(folderId, !pinned)
+                val high = readFolderRowPinHigh(folderId)
+                try {
+                    XiaoFengDatabase.instance.conversationCollectionDao().putFolderPinFlag(folderId, high)
+                } finally {
+                    invalidateFolders()
+                }
+                WeConversationApi.reloadConversations()
+                showToast(
+                    localizedChatString(
+                        if (pinned) R.string.chat_aggregation_child_folder_unpinned
+                        else R.string.chat_aggregation_child_folder_pinned
+                    )
+                )
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                WeLogger.e(TAG, "Failed to toggle child folder pin", error)
                 showToast(localizedChatString(R.string.logs_save_failed))
             }
         }
@@ -477,22 +530,26 @@ object ConversationAggregation : ClickableFeature(),
             changedMembers.mapNotNullTo(linkedSetOf()) { folderByMember[it] }
         }
         if (affectedFolderIds.isEmpty()) return
+        // 子归拢里的消息变化也要往上传, 否则父归拢的摘要和无角标会一直停在旧值。
+        val affectedWithAncestors = affectedFolderIds.flatMapTo(linkedSetOf()) { folderId ->
+            listOf(folderId) + ancestorFolderIds(folderId)
+        }
 
         runCatching {
             val startedAt = SystemClock.elapsedRealtime()
             var changed = false
             withQueryRewriteSuppressed {
                 if (!isFolderSchemaReady()) return@withQueryRewriteSuppressed
-                val affectedMembers = membersByFolder.filterKeys { it in affectedFolderIds }
+                val affectedMembers = membersByFolder.filterKeys { it in affectedWithAncestors }
                 WeDatabaseApi.transaction {
                     affectedMembers.forEach { (folderId, members) ->
                         // Only a row WeChat itself rewrote can have lost its parentRef.
                         val touched = if (refreshAll) members else members.filter { it in changedMembers }
                         reanchorFolderMembers(folderId, touched)
                     }
-                    val storedRows = readStoredFolderRows(affectedFolderIds)
+                    val storedRows = readStoredFolderRows(affectedWithAncestors)
                     val summaries = readFolderSummaries(affectedMembers, storedRows)
-                    affectedFolderIds.forEach { folderId ->
+                    affectedWithAncestors.forEach { folderId ->
                         val summary = summaries[folderId] ?: return@forEach
                         val stored = storedRows[folderId]
                         if (stored == null ||
@@ -509,12 +566,12 @@ object ConversationAggregation : ClickableFeature(),
             // Reloading the conversation list rebinds every visible row; skip it when the folder
             // rows did not actually change (the common case for an active member's own messages).
             if (changed) {
-                affectedFolderIds.forEach { fallbackAvatarCache.remove(it) }
+                affectedWithAncestors.forEach { fallbackAvatarCache.remove(it) }
                 WeConversationApi.reloadConversations()
             }
             WeLogger.d(
                 TAG,
-                "refreshed ${affectedFolderIds.size} folders for ${changedMembers.size} members in " +
+                "refreshed ${affectedWithAncestors.size} folders for ${changedMembers.size} members in " +
                         "${SystemClock.elapsedRealtime() - startedAt}ms"
             )
         }.onFailure {
@@ -562,7 +619,9 @@ object ConversationAggregation : ClickableFeature(),
         runCatching {
             withQueryRewriteSuppressed {
                 if (hasBoundRows(folderId)) return@withQueryRewriteSuppressed
-                val members = getFolderMembers(folder).filterNot(::isFolderId).distinct()
+                // 子归拢行同样靠 parentRef 挂进父归拢, 所以这里不把归拢 id 过滤掉;
+                // 还不存在的归拢行会被 UPDATE 自然跳过。
+                val members = getFolderMembers(folder).distinct()
                 if (members.isEmpty()) return@withQueryRewriteSuppressed
                 WeDatabaseApi.transaction {
                     ensureManualMemberRows(listOf(folder), members)
@@ -685,7 +744,9 @@ object ConversationAggregation : ClickableFeature(),
         BaseConversationUI::class.reflekt().apply {
             firstMethod("onResume").hookAfter {
                 val activity = thisObject as? BaseConversationUI ?: return@hookAfter
-                activeFolderId = activeFolderId ?: readFolderIdFromIntent(activity.intent)
+                // 归拢套归拢时从子归拢返回父归拢, activeFolderId 还停在子归拢上, 必须优先用
+                // 当前 Activity 自己的 intent, 否则父归拢的列表会被改写成子归拢的内容。
+                activeFolderId = readFolderIdFromIntent(activity.intent) ?: activeFolderId
                 configureFolderActivity(activity)
             }
 
@@ -730,12 +791,27 @@ object ConversationAggregation : ClickableFeature(),
                 .onFailure { WeLogger.w(TAG, "failed to resolve long-pressed conversation", it) }
                 .getOrNull() ?: return@hookBefore
 
-            // Only offer removal on a row that is actually a member of this manual folder.
+            // Only offer our items on a row that is actually a member of this manual folder.
             if (talker !in folder.members) return@hookBefore
+
+            // 归拢套归拢: 子归拢在父归拢里就是一行普通会话, 额外给它一个置顶开关。
+            val childFolder = isFolderId(talker)
+            val childPinned = childFolder && isFolderRowPinned(talker)
 
             args[3] = View.OnCreateContextMenuListener { menu, view, menuInfo ->
                 createListener.onCreateContextMenu(menu, view, menuInfo)
                 runCatching {
+                    if (childFolder) {
+                        menu.add(
+                            0,
+                            PIN_CHILD_FOLDER_MENU_ID,
+                            REMOVE_FROM_FOLDER_MENU_ORDER,
+                            localizedChatString(
+                                if (childPinned) R.string.chat_aggregation_unpin_child_folder
+                                else R.string.chat_aggregation_pin_child_folder
+                            ),
+                        )
+                    }
                     menu.add(
                         0,
                         REMOVE_FROM_FOLDER_MENU_ID,
@@ -752,6 +828,11 @@ object ConversationAggregation : ClickableFeature(),
                 val params = methodArgs ?: emptyArray()
                 if (method.name == "onMMMenuItemSelected") {
                     val menuItem = params.getOrNull(0) as? MenuItem
+                    if (menuItem?.itemId == PIN_CHILD_FOLDER_MENU_ID) {
+                        runCatching { toggleChildFolderPin(talker) }
+                            .onFailure { WeLogger.e(TAG, "failed to pin child folder", it) }
+                        return@newProxyInstance null
+                    }
                     if (menuItem?.itemId == REMOVE_FROM_FOLDER_MENU_ID) {
                         runCatching { removeMemberFromFolder(folderId, talker) }
                             .onFailure { WeLogger.e(TAG, "failed to remove from folder", it) }
@@ -1073,12 +1154,12 @@ object ConversationAggregation : ClickableFeature(),
 
                 if (databaseChanged) {
                     WeDatabaseApi.transaction {
-                        deleteEmptyPlaceholderRows(removedMembers)
+                        deleteEmptyPlaceholderRows(removedMembers.filterNot(::isFolderId))
                         unbindMembers(removedMembers)
                         ensureManualMemberRows(folders, changedBindings.keys)
-                        bindMembers(changedBindings)
-                        deleteStoredFolders(removedFolderIds)
 
+                        // 归拢行要先落库, 子归拢才能在下一步被绑到父归拢的 parentRef 上;
+                        // 顺序反过来时新插入的子归拢行会以根会话身份留在首页。
                         folders.forEach { folder ->
                             if (folder.id !in storedRows) {
                                 ensureFolderConversationRow(folder)
@@ -1090,6 +1171,9 @@ object ConversationAggregation : ClickableFeature(),
                                 writeFolderAvatar(folder.id)
                             }
                         }
+
+                        bindMembers(changedBindings)
+                        deleteStoredFolders(removedFolderIds)
 
                         changedSummaries.forEach { (folderId, summary) ->
                             writeFolderSummaryRow(folderId, summary)
@@ -1124,16 +1208,45 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     private fun resolveOwnedMembers(folders: List<ChatFolder>): Map<String, List<String>> {
+        // 归拢套归拢: 父归拢的成员列表里可以直接放子归拢的虚拟会话 id, 子归拢行随后会和普通
+        // 成员一样绑定 parentRef, 于是父归拢的容器里就能看到并点进子归拢。
+        val knownFolderIds = folders.mapTo(hashSetOf()) { it.id }
         val candidates = linkedMapOf<String, List<String>>()
         val ownerByMember = linkedMapOf<String, String>()
         folders.forEach { folder ->
-            val members = resolveFolderMembers(folder).filterNot(::isFolderId).distinct()
+            val resolved = resolveFolderMembers(folder).filter { !isFolderId(it) || it in knownFolderIds }
+            val members = if (folder.type == FolderType.MANUAL) resolved.distinct() else resolved.filterNot(::isFolderId)
             candidates[folder.id] = members
             members.forEach { ownerByMember[it] = folder.id }
         }
         return candidates.mapValues { (folderId, members) ->
-            members.filter { ownerByMember[it] == folderId }
+            members.filter { member ->
+                ownerByMember[member] == folderId && !isFolderNestingCycle(member, folderId, ownerByMember)
+            }
         }
+    }
+
+    /** [member](子归拢) 是 [folderId] 或它的祖先时, 挂进 [folderId] 会形成环。 */
+    private fun isFolderNestingCycle(
+        member: String,
+        folderId: String,
+        ownerByMember: Map<String, String>,
+    ): Boolean {
+        var cursor: String? = folderId
+        val visited = linkedSetOf<String>()
+        while (cursor != null && visited.add(cursor)) {
+            if (cursor == member) return true
+            cursor = ownerByMember[cursor]
+        }
+        return false
+    }
+
+    /** [folderId] 的所有祖先归拢 id, 用于把成员变化一路向上传播。 */
+    private fun ancestorFolderIds(folderId: String): Set<String> {
+        val result = linkedSetOf<String>()
+        var cursor = folderByMember[folderId]
+        while (cursor != null && result.add(cursor)) cursor = folderByMember[cursor]
+        return result
     }
 
     private fun reverseMemberIndex(byFolder: Map<String, List<String>>): Map<String, String> =
@@ -1444,7 +1557,9 @@ object ConversationAggregation : ClickableFeature(),
         byFolder: Map<String, List<String>>,
         storedRows: Map<String, StoredFolderRow> = emptyMap()
     ): Map<String, FolderSummary> {
-        val ownerByMember = reverseMemberIndex(byFolder)
+        // 子归拢的 id 也在成员列表里, 但它不是一个真实会话: 它的摘要由自己的成员汇总出来,
+        // 这里只统计真实会话, 稍后再把子归拢摘要合并进父归拢, 否则会重复计数。
+        val ownerByMember = reverseMemberIndex(byFolder.mapValues { (_, members) -> members.filterNot(::isFolderId) })
         val states = byFolder.mapValuesTo(linkedMapOf()) { SummaryAccumulator() }
         val members = ownerByMember.keys.toList()
 
@@ -1504,7 +1619,7 @@ object ConversationAggregation : ClickableFeature(),
             }
         }
 
-        return states.mapValues { (folderId, state) ->
+        val summaries: MutableMap<String, FolderSummary> = states.mapValuesTo(linkedMapOf()) { (folderId, state) ->
             val latest = state.latest
             if (latest == null) {
                 FolderSummary(
@@ -1528,6 +1643,56 @@ object ConversationAggregation : ClickableFeature(),
                 )
             }
         }
+        return mergeNestedFolderSummaries(byFolder, summaries, storedRows)
+    }
+
+    /**
+     * 把子归拢的摘要合并进父归拢: 未读数相加, 摘要/时间取子归拢里最新的一条。
+     * 按子归拢优先的顺序处理, 所以多层嵌套也能一次算到底。
+     */
+    private fun mergeNestedFolderSummaries(
+        byFolder: Map<String, List<String>>,
+        summaries: MutableMap<String, FolderSummary>,
+        storedRows: Map<String, StoredFolderRow>,
+    ): Map<String, FolderSummary> {
+        val childIds = byFolder.values.flatten().filter(::isFolderId).toSet()
+        if (childIds.isEmpty()) return summaries
+        // 只刷新部分归拢时, 未参与本次计算的子归拢从自己的会话行里取上次的摘要。
+        val missingChildIds = childIds.filter { it !in summaries && it !in storedRows }
+        val fallbackChildRows = readStoredFolderRows(missingChildIds)
+        val pending = byFolder.keys.toMutableSet()
+        while (pending.isNotEmpty()) {
+            val ready = pending.filter { folderId -> byFolder[folderId].orEmpty().none { it in pending } }
+            // 配置里存在环时永远等不到 ready, 按剩余顺序直接合并, 避免死循环。
+            (ready.ifEmpty { pending.toList() }).forEach { folderId ->
+                byFolder[folderId].orEmpty().filter(::isFolderId).forEach childLoop@{ childId ->
+                    val child = summaries[childId]
+                        ?: storedRows[childId]?.summary
+                        ?: fallbackChildRows[childId]?.summary
+                        ?: return@childLoop
+                    summaries[folderId] = mergeFolderSummary(summaries.getValue(folderId), child)
+                }
+                pending.remove(folderId)
+            }
+        }
+        return summaries
+    }
+
+    private fun mergeFolderSummary(parent: FolderSummary, child: FolderSummary): FolderSummary {
+        val childIsLatest = child.digest.isNotBlank() &&
+                (parent.digest.isBlank() || child.conversationTime > parent.conversationTime)
+        return parent.copy(
+            digest = if (childIsLatest) child.digest else parent.digest,
+            digestUser = if (childIsLatest) child.digestUser else parent.digestUser,
+            isSend = if (childIsLatest) child.isSend else parent.isSend,
+            status = if (childIsLatest) child.status else parent.status,
+            conversationTime = if (childIsLatest) child.conversationTime else parent.conversationTime,
+            unreadCount = parent.unreadCount + child.unreadCount,
+            unreadMuteCount = parent.unreadMuteCount + child.unreadMuteCount,
+            content = if (childIsLatest) child.content else parent.content,
+            msgType = if (childIsLatest) child.msgType else parent.msgType,
+            chatMode = if (childIsLatest) child.chatMode else parent.chatMode,
+        )
     }
 
     /**
@@ -1737,7 +1902,9 @@ object ConversationAggregation : ClickableFeature(),
 
     @Composable
     private fun FolderRow(folder: ChatFolder, onClick: () -> Unit) {
-        val count = remember(folder) { getFolderMembers(folder).size }
+        val members = remember(folder) { getFolderMembers(folder) }
+        val count = members.count { !isFolderId(it) }
+        val childCount = members.count(::isFolderId)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1768,6 +1935,9 @@ object ConversationAggregation : ClickableFeature(),
                 )
             }
             Text(desc)
+            if (childCount > 0) {
+                Text(stringResource(R.string.chat_aggregation_child_folder_count, childCount))
+            }
         }
     }
 
@@ -1803,12 +1973,25 @@ object ConversationAggregation : ClickableFeature(),
         }
         val folderId = remember(folder) { folder?.id ?: newFolderId() }
         var name by remember(folder) { mutableStateOf(folder?.name ?: "") }
-        var members by remember(folder) { mutableStateOf(folder?.members?.toSet().orEmpty()) }
+        // 归拢套归拢: 成员里混着真实会话和子归拢 id, 两个选择器分开编辑、保存时再合并。
+        var members by remember(folder) {
+            mutableStateOf(folder?.members?.filterNot(::isFolderId)?.toSet().orEmpty())
+        }
+        var childFolders by remember(folder) {
+            mutableStateOf(folder?.members?.filter(::isFolderId)?.toSet().orEmpty())
+        }
         var labelName by remember(folder) { mutableStateOf(FolderLabelSync.labelFor(folderId)) }
 
         var type by remember(folder) { mutableStateOf(folder?.type ?: FolderType.MANUAL) }
         var selectFields by remember(folder) { mutableStateOf(folder?.selectFields ?: "r.username") }
         var whereClause by remember(folder) { mutableStateOf(folder?.whereClause ?: "") }
+
+        // 可挂进来的子归拢: 不能是自己, 也不能是自己的祖先(否则形成环)。
+        val selectableChildFolders = remember(folderId) {
+            val all = loadFolders()
+            val ancestors = folderAncestors(all, folderId)
+            all.filter { it.id != folderId && it.id !in ancestors }
+        }
 
         val matchedCount = remember(type, members, selectFields, whereClause) {
             val tempFolder = ChatFolder(
@@ -1822,7 +2005,7 @@ object ConversationAggregation : ClickableFeature(),
             // Resolve directly instead of going through getFolderMembers: that cache is keyed
             // by folder id, and this preview folder reuses the id of the folder being edited,
             // so the cached (stale) member list would freeze the count at the first result.
-            resolveFolderMembers(tempFolder).size
+            resolveFolderMembers(tempFolder).count { !isFolderId(it) }
         }
 
         var hasAvatar by remember(folderId) {
@@ -1985,6 +2168,48 @@ object ConversationAggregation : ClickableFeature(),
                                     )
                                 }
                             }
+
+                            // 归拢套归拢: 把其它归拢挂进这个归拢, 打开本归拢时它们就是一行
+                            // 子归拢, 长按还能置顶。
+                            val childPickerContext = LocalContext.current
+                            Text(
+                                stringResource(R.string.chat_aggregation_child_folders),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Text(
+                                text = if (childFolders.isEmpty()) {
+                                    stringResource(R.string.chat_aggregation_child_folders_hint)
+                                } else {
+                                    stringResource(
+                                        R.string.chat_aggregation_child_folder_selected,
+                                        childFolders.size,
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    enabled = !saving && selectableChildFolders.isNotEmpty(),
+                                    onClick = {
+                                        showComposeDialog(childPickerContext) {
+                                            ChildFolderPickerDialog(
+                                                folders = selectableChildFolders,
+                                                initialSelected = childFolders,
+                                                onDismiss = this.onDismiss,
+                                                onConfirm = {
+                                                    childFolders = it
+                                                    this.onDismiss()
+                                                },
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.chat_aggregation_choose_child_folders))
+                                }
+                            }
                         }
 
                         FolderType.PRESET_GROUPS -> {
@@ -2136,7 +2361,7 @@ object ConversationAggregation : ClickableFeature(),
                         val next = ChatFolder(
                             id = folderId,
                             name = name.trim(),
-                            members = members.toList().sorted(),
+                            members = (members + childFolders).sorted(),
                             type = type,
                             selectFields = selectFields.trim(),
                             whereClause = whereClause.trim(),
@@ -2148,6 +2373,67 @@ object ConversationAggregation : ClickableFeature(),
                 ) { Text(stringResource(R.string.dialog_confirm)) }
             }
         )
+    }
+
+    @Composable
+    private fun ChildFolderPickerDialog(
+        folders: List<ChatFolder>,
+        initialSelected: Set<String>,
+        onDismiss: () -> Unit,
+        onConfirm: (Set<String>) -> Unit
+    ) {
+        var selected by remember { mutableStateOf(initialSelected) }
+        AlertDialogContent(
+            modifier = Modifier.fillMaxWidth(),
+            title = { Text(stringResource(R.string.chat_aggregation_choose_child_folders)) },
+            text = {
+                if (folders.isEmpty()) {
+                    Text(stringResource(R.string.chat_aggregation_no_child_folders))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(folders, key = { it.id }) { child ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selected = if (child.id in selected) {
+                                            selected - child.id
+                                        } else {
+                                            selected + child.id
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = child.id in selected, onCheckedChange = null)
+                                Spacer(Modifier.width(12.dp))
+                                Text(child.name)
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onDismiss) { Text(stringResource(R.string.dialog_cancel)) }
+            },
+            confirmButton = {
+                Button(onClick = { onConfirm(selected) }) { Text(stringResource(R.string.dialog_confirm)) }
+            }
+        )
+    }
+
+    /** [folderId] 的祖先归拢 id: 沿着「谁把我放进成员列表」一路往上走。 */
+    private fun folderAncestors(folders: List<ChatFolder>, folderId: String): Set<String> {
+        val result = linkedSetOf<String>()
+        var cursor = folders.firstOrNull { folderId in it.members }?.id
+        while (cursor != null && result.add(cursor)) {
+            val parentId = cursor
+            cursor = folders.firstOrNull { parentId in it.members }?.id
+        }
+        return result
     }
 
     private fun resolveFolderMembers(folder: ChatFolder): List<String> {
@@ -2237,8 +2523,9 @@ object ConversationAggregation : ClickableFeature(),
                 WeDatabaseApi.rawQuery(
                     "SELECT ${ConversationTable.USERNAME} FROM ${ConversationTable.NAME} " +
                             "WHERE ${ConversationTable.PARENT_REF}=? AND ${ConversationTable.CONVERSATION_TIME} > 0 " +
+                            "AND ${ConversationTable.USERNAME} NOT LIKE ? " +
                             "ORDER BY ${ConversationTable.CONVERSATION_TIME} DESC LIMIT 1",
-                    arrayOf(folderId)
+                    arrayOf(folderId, "$FOLDER_PREFIX%")
                 ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
             }
         }.onFailure {

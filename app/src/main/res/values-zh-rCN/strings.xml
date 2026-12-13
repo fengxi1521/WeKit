@@ -2690,6 +2690,16 @@
     <string name="chat_aggregation_transfer_import_success">已导入 %1$d 个文件夹（跳过 %2$d 个）</string>
     <string name="chat_aggregation_transfer_export_failed">导出失败</string>
     <string name="chat_aggregation_transfer_import_failed">导入失败：不是有效的文件夹备份</string>
+    <string name="chat_aggregation_child_folders">子归拢</string>
+    <string name="chat_aggregation_child_folders_hint">选择其它归拢挂进来，它们会作为子归拢显示在本归拢里；长按子归拢可以置顶。</string>
+    <string name="chat_aggregation_choose_child_folders">选择归拢</string>
+    <string name="chat_aggregation_child_folder_selected">已嵌套 %1$d 个归拢</string>
+    <string name="chat_aggregation_child_folder_count">含 %1$d 个子归拢</string>
+    <string name="chat_aggregation_no_child_folders">没有可选的归拢</string>
+    <string name="chat_aggregation_pin_child_folder">在本归拢内置顶</string>
+    <string name="chat_aggregation_unpin_child_folder">取消本归拢内置顶</string>
+    <string name="chat_aggregation_child_folder_pinned">已置顶到本归拢顶部</string>
+    <string name="chat_aggregation_child_folder_unpinned">已取消置顶</string>
     <string name="feature_auto_add_joined_group_folder_name">新进群自动归拢</string>
     <string name="feature_auto_add_joined_group_folder_description">加入新群聊后，自动将该群添加到选择的归拢文件夹。需先启用“对话归拢”并创建手动文件夹。</string>
     <string name="chat_auto_add_joined_group_folder_pick">归拢文件夹</string>

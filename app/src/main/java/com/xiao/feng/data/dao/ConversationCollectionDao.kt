@@ -79,7 +79,10 @@ interface ConversationCollectionDao {
     suspend fun deleteGroupRow(id: String)
 
     @Query("DELETE FROM conversation_folders WHERE id = :id")
-    suspend fun removeFolder(id: String)
+    suspend fun removeFolderRow(id: String)
+
+    @Query("DELETE FROM conversation_folder_members WHERE wxId = :id")
+    suspend fun removeFolderReferences(id: String)
 
     @Query("UPDATE conversation_groups SET position = :position WHERE id = :id")
     suspend fun positionGroup(id: String, position: Int)
@@ -139,6 +142,22 @@ interface ConversationCollectionDao {
         }
         deleteFolderMembers(folder.id)
         insertFolderMembers(folder.members.mapIndexed { index, wxId -> ConversationFolderMemberEntity(folder.id, index, wxId) })
+        // 归拢套归拢: 一个归拢只能挂在一个父归拢下, 保存父归拢时把子归拢从其它归拢里摘掉。
+        // 只有手动选择的归拢才有可编辑的成员, 自动归拢忽略成员表, 不能借此抢走别人的子归拢。
+        if (folder.type == ConversationFolderType.MANUAL) {
+            folder.members.filter { it.startsWith(LegacyConversationCollections.FOLDER_PREFIX) }.forEach { childId ->
+                detachChildFolder(childId, folder.id)
+            }
+        }
+    }
+
+    @Query("DELETE FROM conversation_folder_members WHERE wxId = :childId AND folderId != :parentId")
+    suspend fun detachChildFolder(childId: String, parentId: String)
+
+    @Transaction
+    suspend fun removeFolder(id: String) {
+        removeFolderReferences(id)
+        removeFolderRow(id)
     }
 
     @Transaction

@@ -2716,6 +2716,16 @@
     <string name="chat_aggregation_transfer_import_success">Imported %1$d folders (%2$d skipped)</string>
     <string name="chat_aggregation_transfer_export_failed">Export failed</string>
     <string name="chat_aggregation_transfer_import_failed">Import failed: not a valid folder backup</string>
+    <string name="chat_aggregation_child_folders">Nested folders</string>
+    <string name="chat_aggregation_child_folders_hint">Pick other folders to show them inside this folder. Long-press a nested folder inside it to pin it to the top.</string>
+    <string name="chat_aggregation_choose_child_folders">Choose folders</string>
+    <string name="chat_aggregation_child_folder_selected">%1$d folder(s) nested</string>
+    <string name="chat_aggregation_child_folder_count">Includes %1$d nested folder(s)</string>
+    <string name="chat_aggregation_no_child_folders">No other folder available</string>
+    <string name="chat_aggregation_pin_child_folder">Pin to top of this folder</string>
+    <string name="chat_aggregation_unpin_child_folder">Unpin in this folder</string>
+    <string name="chat_aggregation_child_folder_pinned">Pinned to the top of this folder</string>
+    <string name="chat_aggregation_child_folder_unpinned">Unpinned</string>
     <string name="feature_auto_add_joined_group_folder_name">Auto-add new groups to folder</string>
     <string name="feature_auto_add_joined_group_folder_description">When you join a new group chat, automatically add it to the selected conversation folder. Enable Conversation folders and create a manual folder first.</string>
     <string name="chat_auto_add_joined_group_folder_pick">Target folder</string>
