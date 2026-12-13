@@ -742,11 +742,19 @@ object ConversationAggregation : ClickableFeature(),
         }
 
         BaseConversationUI::class.reflekt().apply {
+            // 归拢套归拢: 从子归拢返回父归拢时, 列表查询发生在 super.onResume() 里面, hookAfter
+            // 已经太晚 —— 那时 activeFolderId 还是子归拢或被清空, 父归拢会按微信自己的会话盒子
+            // 占位符去查, 结果是「暂无聊天」。所以必须在 onResume 之前就切回当前 Activity 的归拢。
+            firstMethod("onResume").hookBefore {
+                val activity = thisObject as? BaseConversationUI ?: return@hookBefore
+                val folderId = readFolderIdFromIntent(activity.intent) ?: return@hookBefore
+                activeFolderId = folderId
+                // 后台消息可能把成员的 parentRef 冲掉, 在列表查询前再兜一次底。
+                ensureFolderRowsBound(folderId)
+            }
+
             firstMethod("onResume").hookAfter {
                 val activity = thisObject as? BaseConversationUI ?: return@hookAfter
-                // 归拢套归拢时从子归拢返回父归拢, activeFolderId 还停在子归拢上, 必须优先用
-                // 当前 Activity 自己的 intent, 否则父归拢的列表会被改写成子归拢的内容。
-                activeFolderId = readFolderIdFromIntent(activity.intent) ?: activeFolderId
                 configureFolderActivity(activity)
             }
 
@@ -755,16 +763,28 @@ object ConversationAggregation : ClickableFeature(),
                 // Android resumes the homepage before destroying the finishing folder activity.
                 // Stop rewriting homepage queries before that first resume, but keep the folder
                 // active when onPause is only caused by opening one of its chats.
-                if (activity.isFinishing && readFolderIdFromIntent(activity.intent) == activeFolderId) {
-                    activeFolderId = null
+                val folderId = readFolderIdFromIntent(activity.intent)
+                if (activity.isFinishing && folderId != null && folderId == activeFolderId) {
+                    // 子归拢收起后要把父归拢重新设为当前归拢, 否则父归拢恢复时列表是空的。
+                    activeFolderId = parentFolderId(folderId)
                 }
             }
 
             firstMethod("onDestroy").hookAfter {
-                activeFolderId = null
+                val activity = thisObject as BaseConversationUI
+                // 只在销毁的正是当前归拢时回退, 否则父归拢恢复后会被误清空(子归拢的
+                // onDestroy 发生在父归拢 onResume 之后)。
+                val folderId = readFolderIdFromIntent(activity.intent) ?: return@hookAfter
+                if (folderId == activeFolderId) {
+                    activeFolderId = parentFolderId(folderId)
+                }
             }
         }
     }
+
+    /** 归拢直接挂在哪个父归拢里, 没有则返回 null。 */
+    private fun parentFolderId(folderId: String): String? =
+        loadFolders().firstOrNull { folderId in it.members }?.id
 
     // The folder container (ConvBoxServiceConversationUI) does NOT use the homepage's
     // ConversationLongClickListener that WeConversationContextMenuApi hooks; it builds its long-press
