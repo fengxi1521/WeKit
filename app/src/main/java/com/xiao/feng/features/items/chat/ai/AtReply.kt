@@ -231,7 +231,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val looksQuote = earlyContent.contains("<refermsg") ||
             (values.getAsInteger("type") ?: 0) == QUOTE_MESSAGE_TYPE
         if (trigger == ReplyTrigger.QUOTE && looksQuote) {
-            WeLogger.i(
+            WeLogger.d(
                 TAG,
                 "quote insert seen enabled=${triggerEnabled(trigger)} " +
                     "talker=${values.getAsString("talker")} " +
@@ -246,7 +246,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (!talker.isGroupChatWxId) return
         if (!isGroupEnabled(talker)) {
             if (trigger == ReplyTrigger.QUOTE && looksQuote) {
-                WeLogger.i(
+                WeLogger.d(
                     TAG,
                     "quote ignored: group not enabled talker=$talker " +
                         "targets=${targets.size} excluded=${talker in excludedTargets}",

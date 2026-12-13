@@ -186,17 +186,32 @@ object ConversationAggregation : ClickableFeature(),
     // row tracks its members in real time.
     private const val REFRESH_DEBOUNCE_MS = 250L
 
+    // 归拢行变化通知列表重建的最小间隔: 连发消息时把多次刷新合并成一次。
+    private const val RELOAD_NOTIFY_INTERVAL_MS = 600L
+
     // Discovering new members of an auto/SQL folder requires a full reconcile (scans rcontact and
     // rconversation, rebuilds every folder summary). Conversation writes arrive continuously while
     // chatting, so cap how often a message-driven reconcile may run and keep updating the already
     // indexed folders cheaply in between.
-    private const val REACTIVE_RECONCILE_INTERVAL_MS = 15_000L
+    private const val REACTIVE_RECONCILE_INTERVAL_MS = 60_000L
+
+    // PRESET_GROUPS 的 LIKE '%@chatroom' 和 SQL 归拢的三表 JOIN 都是全表扫描, 单次要几十到几百
+    // 毫秒。成员列表在短时间内几乎不会变, 所以按归拢缓存解析结果, 避免每条消息都重扫。
+    private const val AUTO_MEMBERS_CACHE_MS = 60_000L
     private val REFRESH_TASK_TOKEN = Any()
     private val RECONCILE_TASK_TOKEN = Any()
+    private val RELOAD_TASK_TOKEN = Any()
+
+    @Volatile
+    private var lastReloadNotifiedAt = 0L
     private const val SQLITE_BIND_CHUNK_SIZE = 900
     private val pendingRefreshMembers = ConcurrentHashMap.newKeySet<String>()
     private val pendingRefreshLock = Any()
     private val refreshAllFolders = AtomicBoolean(false)
+
+    private data class CachedMembers(val signature: String, val members: List<String>, val at: Long)
+
+    private val autoMembersCache = ConcurrentHashMap<String, CachedMembers>()
 
     @Volatile
     private var lastReconcileAt = 0L
@@ -213,6 +228,7 @@ object ConversationAggregation : ClickableFeature(),
     private var refreshHandler: Handler? = null
 
     override fun onEnable() {
+        autoMembersCache.clear()
         loadFolders()
         WeDatabaseListenerApi.addListener(this)
         WeStartActivityApi.addListener(this)
@@ -488,6 +504,26 @@ object ConversationAggregation : ClickableFeature(),
         scheduleRefresh(targetUsername)
     }
 
+    /**
+     * 归拢行的未读/摘要在连发消息时会短时间内连续变化, 合并成一次会话列表重建,
+     * 避免每条消息都让微信重建整个列表。
+     */
+    private fun notifyFolderRowsChanged() {
+        val handler = refreshHandler ?: return
+        val now = SystemClock.uptimeMillis()
+        val wait = lastReloadNotifiedAt + RELOAD_NOTIFY_INTERVAL_MS - now
+        handler.removeCallbacksAndMessages(RELOAD_TASK_TOKEN)
+        if (wait <= 0L) {
+            lastReloadNotifiedAt = now
+            WeConversationApi.reloadConversations()
+            return
+        }
+        handler.postAtTime({
+            lastReloadNotifiedAt = SystemClock.uptimeMillis()
+            WeConversationApi.reloadConversations()
+        }, RELOAD_TASK_TOKEN, now + wait)
+    }
+
     private fun scheduleRefresh(username: String?) {
         val handler = refreshHandler ?: return
         // Never block WeChat's database thread on our Room-backed folder config. An unloaded cache
@@ -542,6 +578,8 @@ object ConversationAggregation : ClickableFeature(),
         runCatching {
             val startedAt = SystemClock.elapsedRealtime()
             var changed = false
+            var displayChanged = false
+            val timeOnlyFolders = linkedSetOf<String>()
             withQueryRewriteSuppressed {
                 if (!isFolderSchemaReady()) return@withQueryRewriteSuppressed
                 val affectedMembers = membersByFolder.filterKeys { it in affectedWithAncestors }
@@ -563,6 +601,14 @@ object ConversationAggregation : ClickableFeature(),
                         ) {
                             writeFolderSummaryRow(folderId, summary)
                             changed = true
+                            // 只有排序时间变了不需要重建列表; 未读/摘要变化才通知。
+                            if (stored == null || stored.attrFlag != summary.attrFlag ||
+                                summary.displayChangedFrom(stored.summary)
+                            ) {
+                                displayChanged = true
+                            } else {
+                                timeOnlyFolders += folderId
+                            }
                         }
                     }
                 }
@@ -571,13 +617,18 @@ object ConversationAggregation : ClickableFeature(),
             // rows did not actually change (the common case for an active member's own messages).
             if (changed) {
                 affectedWithAncestors.forEach { fallbackAvatarCache.remove(it) }
-                WeConversationApi.reloadConversations()
             }
-            WeLogger.d(
-                TAG,
-                "refreshed ${affectedWithAncestors.size} folders for ${changedMembers.size} members in " +
-                        "${SystemClock.elapsedRealtime() - startedAt}ms"
-            )
+            // 时间戳变化只影响排序, 逐行通知就够; 未读/摘要变化才需要（合并后）重建列表。
+            timeOnlyFolders.forEach(WeConversationApi::refreshConversation)
+            if (displayChanged) notifyFolderRowsChanged()
+            // 没有实际变化时不写日志: 这条路径每个消息批次都会跑, 高频日志本身也是开销。
+            if (changed) {
+                WeLogger.d(
+                    TAG,
+                    "refreshed ${affectedWithAncestors.size} folders for ${changedMembers.size} members in " +
+                            "${SystemClock.elapsedRealtime() - startedAt}ms"
+                )
+            }
         }.onFailure {
             WeLogger.e(TAG, "failed to refresh folder summaries", it)
         }
@@ -1245,6 +1296,7 @@ object ConversationAggregation : ClickableFeature(),
             withQueryRewriteSuppressed {
                 if (!isFolderSchemaReady()) return@withQueryRewriteSuppressed
                 val desiredMembers = resolveOwnedMembers(folders)
+                val resolvedAt = SystemClock.elapsedRealtime()
                 val desiredOwners = reverseMemberIndex(desiredMembers)
                 val currentOwners = readCurrentMemberOwners()
                 val storedRows = readStoredFolderRows()
@@ -1264,6 +1316,7 @@ object ConversationAggregation : ClickableFeature(),
                 val existingContacts = readFolderContactNames(desiredFolderIds)
                 val existingAvatarRows = readExistingAvatarRows(desiredFolderIds)
                 val summaries = readFolderSummaries(desiredMembers, storedRows)
+                val readAt = SystemClock.elapsedRealtime()
                 val changedSummaries = folders.mapNotNull { folder ->
                     val summary = summaries[folder.id] ?: FolderSummary()
                     val stored = storedRows[folder.id]
@@ -1341,7 +1394,8 @@ object ConversationAggregation : ClickableFeature(),
                     TAG,
                     "reconciled ${folders.size} folders: bindings=${changedBindings.size}, " +
                     "unbound=${removedMembers.size}, removed=${removedFolderIds.size}, " +
-                            "elapsed=${SystemClock.elapsedRealtime() - startedAt}ms"
+                            "resolve=${resolvedAt - startedAt}ms, read=${readAt - resolvedAt}ms, " +
+                            "total=${SystemClock.elapsedRealtime() - startedAt}ms"
                 )
             }
             if (listStructureChanged) {
@@ -2667,48 +2721,62 @@ object ConversationAggregation : ClickableFeature(),
     private fun resolveFolderMembers(folder: ChatFolder): List<String> {
         return when (folder.type) {
             FolderType.MANUAL -> folder.members
-            FolderType.PRESET_GROUPS -> {
-                runCatching {
-                    val result = WeDatabaseApi.executeQuery(
-                        "SELECT r.username FROM rcontact r WHERE r.username LIKE '%@chatroom'"
-                    )
-                    result.mapNotNull { it["username"]?.toString() }
-                }.getOrElse {
-                    WeLogger.e(TAG, "failed to query preset groups", it)
-                    emptyList()
+            else -> {
+                // 自动归拢的成员解析是 reconcile 里最贵的一步 (PRESET_GROUPS 的 LIKE '%@chatroom'
+                // 是全表扫描, 自定义 SQL 是 rcontact/img_flag/rconversation 三表 JOIN), 而成员列表
+                // 短时间内几乎不变, 所以按归拢缓存, 配置一变 (selectFields/whereClause) 立即失效。
+                val signature = "${folder.type.name}|${folder.selectFields}|${folder.whereClause}"
+                val now = SystemClock.uptimeMillis()
+                val cached = autoMembersCache[folder.id]
+                if (cached != null && cached.signature == signature &&
+                    now - cached.at < AUTO_MEMBERS_CACHE_MS
+                ) {
+                    return cached.members
                 }
-            }
-
-            FolderType.PRESET_OFFICIALS -> {
-                runCatching {
-                    val result = WeDatabaseApi.executeQuery(
-                        "SELECT r.username FROM rcontact r WHERE r.username LIKE 'gh_%'"
-                    )
-                    result.mapNotNull { it["username"]?.toString() }
-                }.getOrElse {
-                    WeLogger.e(TAG, "failed to query preset officials", it)
-                    emptyList()
-                }
-            }
-
-            FolderType.SQL -> {
-                runCatching {
-                    val select = folder.selectFields.ifBlank { "r.username" }
-                    val where = folder.whereClause.ifBlank { "1=1" }
-                    val query =
-                        "SELECT $select FROM rcontact r LEFT JOIN img_flag i ON r.username = i.username LEFT JOIN rconversation c ON r.username = c.username WHERE $where"
-                    val result = WeDatabaseApi.executeQuery(query)
-                    result.mapNotNull { row ->
-                        val username = row["username"]?.toString()
-                        if (username != null) return@mapNotNull username
-                        row.values.firstOrNull()?.toString()
+                val resolved = runCatching { queryAutoFolderMembers(folder) }
+                    .onFailure {
+                        WeLogger.e(TAG, "failed to resolve members of folder ${folder.id}", it)
                     }
-                }.getOrElse {
-                    WeLogger.e(TAG, "failed to query custom sql for folder ${folder.id}", it)
-                    emptyList()
+                if (resolved.isSuccess) {
+                    autoMembersCache[folder.id] =
+                        CachedMembers(signature, resolved.getOrDefault(emptyList()), now)
                 }
+                resolved.getOrDefault(emptyList())
             }
         }
+    }
+
+    private fun queryAutoFolderMembers(folder: ChatFolder): List<String> = when (folder.type) {
+        FolderType.PRESET_GROUPS ->
+            queryUsernames("SELECT r.username FROM rcontact r WHERE r.username LIKE '%@chatroom'")
+
+        FolderType.PRESET_OFFICIALS ->
+            queryUsernames("SELECT r.username FROM rcontact r WHERE r.username LIKE 'gh_%'")
+
+        FolderType.SQL -> {
+            val select = folder.selectFields.ifBlank { "r.username" }
+            val where = folder.whereClause.ifBlank { "1=1" }
+            queryUsernames(
+                "SELECT $select FROM rcontact r LEFT JOIN img_flag i ON r.username = i.username " +
+                    "LEFT JOIN rconversation c ON r.username = c.username WHERE $where"
+            )
+        }
+
+        FolderType.MANUAL -> folder.members
+    }
+
+    /** 只读一列用户名的查询: 避免为每一行构造 Map (自定义 SQL 可能命中上万行)。 */
+    private fun queryUsernames(sql: String): List<String> {
+        val result = ArrayList<String>()
+        WeDatabaseApi.rawQuery(sql).use { cursor ->
+            val named = cursor.getColumnIndex("username")
+            val index = if (named >= 0) named else 0
+            while (cursor.moveToNext()) {
+                if (cursor.isNull(index)) continue
+                result += cursor.getString(index)
+            }
+        }
+        return result
     }
 
     private fun getFolderMembers(folder: ChatFolder): List<String> {
@@ -2775,6 +2843,7 @@ object ConversationAggregation : ClickableFeature(),
     private fun invalidateFolders() {
         foldersCache = null
         folderMembersCache.clear()
+        autoMembersCache.clear()
         fallbackAvatarCache.clear()
     }
 
@@ -2849,6 +2918,13 @@ object ConversationAggregation : ClickableFeature(),
          */
         val attrFlag: Int
             get() = if (unreadCount == 0 && unreadMuteCount > 0) ATTR_FLAG_MUTE_BIT else 0
+
+        /** 除时间戳外是否有用户可见的变化; 时间戳只影响排序, 不值得重建整个会话列表。 */
+        fun displayChangedFrom(other: FolderSummary): Boolean =
+            digest != other.digest || digestUser != other.digestUser || isSend != other.isSend ||
+                status != other.status || unreadCount != other.unreadCount ||
+                unreadMuteCount != other.unreadMuteCount || content != other.content ||
+                msgType != other.msgType || chatMode != other.chatMode
     }
 
     private object ConversationTable {

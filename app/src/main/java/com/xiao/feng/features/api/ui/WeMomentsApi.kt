@@ -2802,10 +2802,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         if (snsInfo == null) return null
 
         return runCatching {
-            if (snsInfoClass.isInstance(snsInfo)) {
-                WeLogger.d(TAG, "snsInfo is SnsInfo, returning directly")
-                return snsInfo
-            }
+            if (snsInfoClass.isInstance(snsInfo)) return snsInfo
 
             WeLogger.d(TAG, "unwrapping snsInfo...")
             snsInfo.javaClass.reflekt()

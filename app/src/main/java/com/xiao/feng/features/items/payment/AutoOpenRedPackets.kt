@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -229,6 +230,9 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         val type = values.getAsInteger("type") ?: 0
         val messageType = MessageType.fromCode(type)
         if (messageType?.isRedPacket == true) {
+            // pre-insert 通常更早拿到同一条消息; db-insert 只是兜底, 命中就不再重复解析 XML。
+            val msgId = values.getAsLong("msgId") ?: 0L
+            if (msgId != 0L && wasDetectedRecently(msgId)) return
             WeLogger.i(TAG, "detected red packet message; type=$type")
             handleRedPacket(MessageInfo.fromContentValues(values), "db-insert")
             return
@@ -257,8 +261,26 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         if (!grabbingEnabled()) return
         val msgInfo = MessageInfo(message!!)
         if (msgInfo.type?.isRedPacket == true) {
+            rememberDetected(msgInfo.id)
             handleRedPacket(msgInfo, "pre-insert")
         }
+    }
+
+    /** pre-insert 已处理过的消息 id, 让 db-insert 兜底路径省掉一次重复的 XML 解析。 */
+    private val recentDetectedMsgIds = ConcurrentHashMap<Long, Long>()
+
+    private fun rememberDetected(msgId: Long) {
+        if (msgId == 0L) return
+        val now = SystemClock.elapsedRealtime()
+        recentDetectedMsgIds[msgId] = now
+        if (recentDetectedMsgIds.size > 256) {
+            recentDetectedMsgIds.entries.removeAll { now - it.value > 60_000L }
+        }
+    }
+
+    private fun wasDetectedRecently(msgId: Long): Boolean {
+        val at = recentDetectedMsgIds[msgId] ?: return false
+        return SystemClock.elapsedRealtime() - at < 60_000L
     }
 
     /** 新进群保护: 第一次见到的群写入“不抢红包”的会话规则, 之后可在群设置里手动打开。 */

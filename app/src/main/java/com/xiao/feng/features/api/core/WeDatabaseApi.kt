@@ -420,6 +420,8 @@ object WeDatabaseApi : ApiFeature(), IResolveDex {
      */
     fun getFriend(wxId: String): WeContact? {
         if (wxId.isEmpty()) return null
+        // 启动早期数据库还没打开: 直接返回 null, 不要每次构造异常 + 抓栈。
+        if (!isReady) return null
         try {
             val escapedWxid = wxId.replace("'", "''")
             val result = executeQuery(SqlStatements.friend(escapedWxid))
