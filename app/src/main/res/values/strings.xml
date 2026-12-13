@@ -2690,6 +2690,8 @@
     <plurals name="chat_aggregation_officials_conversation_count"><item quantity="one">All official accounts: %1$d conversation</item><item quantity="other">All official accounts: %1$d conversations</item></plurals>
     <plurals name="chat_aggregation_sql_conversation_count"><item quantity="one">SQL rule: %1$d conversation</item><item quantity="other">SQL rule: %1$d conversations</item></plurals>
     <string name="chat_aggregation_folder_name">Folder name</string>
+    <string name="chat_aggregation_label">WeChat label</string>
+    <string name="chat_aggregation_label_hint">Members get this label automatically and lose it when removed. Leave empty to disable. Groups and official accounts are skipped.</string>
     <string name="chat_aggregation_mode">Folder mode</string>
     <plurals name="chat_aggregation_selected_count"><item quantity="one">%1$d conversation selected</item><item quantity="other">%1$d conversations selected</item></plurals>
     <string name="chat_aggregation_choose_conversations">Choose conversations</string>

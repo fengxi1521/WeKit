@@ -1102,6 +1102,8 @@ object ConversationAggregation : ClickableFeature(),
                 fallbackAvatarCache.clear()
                 desiredMembers.forEach { (folderId, members) ->
                     folderMembersCache[folderId] = members
+                    // 成员变化后同步微信标签: 新增成员打标签, 移出的成员摘标签。
+                    FolderLabelSync.sync(folderId, members)
                 }
 
                 WeLogger.i(
@@ -1688,7 +1690,8 @@ object ConversationAggregation : ClickableFeature(),
                 folder = null,
                 onDismiss = onDismiss,
                 onSavingChanged = { dialog.setCancelable(!it) },
-                onSave = { folder ->
+                onSave = { folder, label ->
+                    FolderLabelSync.setLabel(folder.id, label)
                     upsertFolder(folder)
                     onFolderCreated()
                     onDismiss()
@@ -1714,7 +1717,8 @@ object ConversationAggregation : ClickableFeature(),
                     onDismiss()
                 },
                 onSavingChanged = { dialog.setCancelable(!it) },
-                onSave = { updatedFolder ->
+                onSave = { updatedFolder, label ->
+                    FolderLabelSync.setLabel(updatedFolder.id, label)
                     upsertFolder(updatedFolder)
                     onFolderUpdated()
                     onDismiss()
@@ -1774,7 +1778,7 @@ object ConversationAggregation : ClickableFeature(),
         onDismiss: () -> Unit,
         onDelete: (suspend () -> Unit)? = null,
         onSavingChanged: (Boolean) -> Unit,
-        onSave: suspend (ChatFolder) -> Unit
+        onSave: suspend (ChatFolder, String) -> Unit
     ) {
         val scope = rememberCoroutineScope()
         var saving by remember { mutableStateOf(false) }
@@ -1800,6 +1804,7 @@ object ConversationAggregation : ClickableFeature(),
         val folderId = remember(folder) { folder?.id ?: newFolderId() }
         var name by remember(folder) { mutableStateOf(folder?.name ?: "") }
         var members by remember(folder) { mutableStateOf(folder?.members?.toSet().orEmpty()) }
+        var labelName by remember(folder) { mutableStateOf(FolderLabelSync.labelFor(folderId)) }
 
         var type by remember(folder) { mutableStateOf(folder?.type ?: FolderType.MANUAL) }
         var selectFields by remember(folder) { mutableStateOf(folder?.selectFields ?: "r.username") }
@@ -1845,6 +1850,18 @@ object ConversationAggregation : ClickableFeature(),
                         label = { Text(stringResource(R.string.chat_aggregation_folder_name)) },
                         singleLine = true
                     )
+
+                    if (type == FolderType.MANUAL || type == FolderType.SQL) {
+                        OutlinedTextField(
+                            enabled = !saving,
+                            value = labelName,
+                            onValueChange = { labelName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.chat_aggregation_label)) },
+                            supportingText = { Text(stringResource(R.string.chat_aggregation_label_hint)) },
+                            singleLine = true
+                        )
+                    }
 
                     var typeExpanded by remember { mutableStateOf(false) }
                     Column {
@@ -2126,7 +2143,7 @@ object ConversationAggregation : ClickableFeature(),
                             // Carry the pin state forward — editing a folder must not reset its pin.
                             pinFlag = folder?.pinFlag ?: 0L
                         )
-                        submit { onSave(next) }
+                        submit { onSave(next, labelName) }
                     }
                 ) { Text(stringResource(R.string.dialog_confirm)) }
             }
@@ -2261,6 +2278,7 @@ object ConversationAggregation : ClickableFeature(),
         } finally {
             invalidateFolders()
         }
+        FolderLabelSync.forget(id)
         syncFoldersToDatabase()
     }
 

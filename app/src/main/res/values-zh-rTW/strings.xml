@@ -2599,6 +2599,8 @@
         <item quantity="other">SQL 規則：%1$d 個對話</item>
     </plurals>
     <string name="chat_aggregation_folder_name">文件夾名稱</string>
+    <string name="chat_aggregation_label">微信標籤</string>
+    <string name="chat_aggregation_label_hint">成員自動打上該標籤，移出時自動去掉。留空不同步；群聊和公眾號不會打標籤。</string>
     <string name="chat_aggregation_mode">歸攏模式</string>
     <plurals name="chat_aggregation_selected_count">
         <item quantity="other">已選擇 %1$d 個對話</item>

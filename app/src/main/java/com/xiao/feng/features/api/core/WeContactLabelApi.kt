@@ -179,45 +179,71 @@ object WeContactLabelApi : ApiFeature(), IResolveDex {
      * @param labelNames List of label names to associate with the contact
      */
     fun modifyLabel(username: String, labelNames: List<String>) {
-        try {
-            WeLogger.i(TAG, "modifyLabel: username=$username, labels=$labelNames")
+        WeLogger.i(TAG, "modifyLabel: username=$username, labels=$labelNames")
 
-            val labelIds = mutableListOf<String>()
-            for (name in labelNames) {
-                val id = getLabelIdByName(name)
-                if (id != null) {
-                    labelIds.add(id.toString())
-                } else {
+        val labelIds = try {
+            labelNames.mapNotNull { name ->
+                getLabelIdByName(name) ?: run {
                     WeLogger.w(TAG, "modifyLabel: label '$name' not found in database, skipping")
+                    null
                 }
             }
+        } catch (e: Exception) {
+            WeLogger.e(TAG, "modifyLabel failed to read labels", e)
+            return
+        }
+        modifyLabelIds(listOf(username to labelIds))
+    }
 
+    /**
+     * 读取联系人当前标签 id; 读取失败返回 null, 用于区分「没有标签」和「读不到」。
+     */
+    fun getLabelIdsForContact(username: String): List<Int>? {
+        return try {
+            val raw = WeDatabaseApi.rawQuery(
+                "SELECT contactLabelIds FROM rcontact WHERE username = ?",
+                arrayOf(username)
+            ).use {
+                if (it.moveToFirst()) it.getString(0) else ""
+            }
+            raw?.split(",")?.mapNotNull { it.trim().toIntOrNull() } ?: emptyList()
+        } catch (e: Exception) {
+            WeLogger.e(TAG, "getLabelIdsForContact failed", e)
+            null
+        }
+    }
+
+    /**
+     * 一次性把多个联系人的标签集合写入微信 netscene。
+     * [entries] 是 (wxId, 完整标签 id 列表) —— 每个联系人的标签是整体替换, 不是追加。
+     * @return 是否成功把请求放进发送队列
+     */
+    fun modifyLabelIds(entries: List<Pair<String, List<Int>>>): Boolean {
+        if (entries.isEmpty()) return true
+        return try {
             val pbClass = classContactLabelPb.clazz
-
-            val pbInstance = pbClass.createInstance()
-
             val stringFields = pbClass.declaredFields.filter { it.type == String::class.java }
             if (stringFields.size < 2) {
                 throw IllegalStateException("ContactLabelPb does not have at least 2 String fields")
             }
-
             val fieldUsername = stringFields[0].makeAccessible()
             val fieldLabelIds = stringFields[1].makeAccessible()
 
-            fieldUsername.set(pbInstance, username)
-
-            val joinedIds = labelIds.joinToString(",")
-            fieldLabelIds.set(pbInstance, joinedIds)
-
             val linkedList = LinkedList<Any>()
-            linkedList.push(pbInstance)
+            entries.forEach { (username, labelIds) ->
+                val pbInstance = pbClass.createInstance()
+                fieldUsername.set(pbInstance, username)
+                fieldLabelIds.set(pbInstance, labelIds.joinToString(","))
+                linkedList.add(pbInstance)
+            }
 
             val netSceneInstance = classNetSceneModifyContactLabelList.clazz.createInstance(linkedList)
-
             WeNetSceneApi.sendNetScene(netSceneInstance)
-            WeLogger.i(TAG, "modifyLabel netscene dispatched successfully")
+            WeLogger.i(TAG, "modifyLabelIds: ${entries.size} contact(s) dispatched")
+            true
         } catch (e: Exception) {
-            WeLogger.e(TAG, "modifyLabel failed", e)
+            WeLogger.e(TAG, "modifyLabelIds failed", e)
+            false
         }
     }
 

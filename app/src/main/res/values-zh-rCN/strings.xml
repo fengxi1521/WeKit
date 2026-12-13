@@ -2656,6 +2656,8 @@
         <item quantity="other">SQL 规则：%1$d 个对话</item>
     </plurals>
     <string name="chat_aggregation_folder_name">文件夹名称</string>
+    <string name="chat_aggregation_label">微信标签</string>
+    <string name="chat_aggregation_label_hint">成员自动打上该标签，移出时自动去掉。留空不同步；群聊和公众号不会打标签。</string>
     <string name="chat_aggregation_mode">归拢模式</string>
     <plurals name="chat_aggregation_selected_count">
         <item quantity="other">已选择 %1$d 个对话</item>
