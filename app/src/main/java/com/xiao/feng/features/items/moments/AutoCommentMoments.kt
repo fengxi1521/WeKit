@@ -929,6 +929,13 @@ object AutoCommentMoments : AutoMomentsBase() {
             recordAiCommentId(snsKey, commentId)
             return
         }
+        // 8.0.78 上 sendComment 写出的行可能 isSend=0、talker 也不是自己。只要内容就是本模块
+        // 生成过的文本, 那它就是我们自己的评论/回复, 绝不能再当成「别人回复」继续追评,
+        // 否则会自己回复自己, 一条接一条刷屏。
+        if (isOurAiText(snsKey, text)) {
+            if (commentId != 0L) recordAiCommentId(snsKey, commentId)
+            return
+        }
         if (parentId == 0L || commentId == 0L) return
         if (talker.isBlank() || talker == WeApi.selfWxId) return
         if (text.isBlank()) return
@@ -1119,11 +1126,31 @@ object AutoCommentMoments : AutoMomentsBase() {
         }
     }
 
-    private fun hasSentReplyTo(snsId: Long, parentCommentId: Long): Boolean =
-        WeMomentsApi.rawQuerySnsInfo(
-            "SELECT 1 FROM SnsComment WHERE snsID = ? AND parentID = ? AND (isSend = 1 OR talker = ?) LIMIT 1",
-            arrayOf(snsId.toString(), parentCommentId.toString(), WeApi.selfWxId),
-        ).use { it.moveToFirst() }
+    private fun hasSentReplyTo(snsId: Long, parentCommentId: Long): Boolean {
+        val snsKey = snsId.toString()
+        if (WeMomentsApi.rawQuerySnsInfo(
+                "SELECT 1 FROM SnsComment WHERE snsID = ? AND parentID = ? AND (isSend = 1 OR talker = ?) LIMIT 1",
+                arrayOf(snsKey, parentCommentId.toString(), WeApi.selfWxId),
+            ).use { it.moveToFirst() }
+        ) return true
+        // 自己的回复行也可能是 isSend=0 / talker 不是自己; 用「这条评论下有没有 AI 写过的文本」
+        // 兜底, 避免重启或标记丢失后对同一条回复再回一遍。
+        if (!hasAiCommentHistory(snsKey)) return false
+        return WeMomentsApi.rawQuerySnsInfo(
+            "SELECT curActionBuf FROM SnsComment WHERE snsID = ? AND parentID = ?",
+            arrayOf(snsKey, parentCommentId.toString()),
+        ).use { cursor ->
+            val bufIndex = cursor.getColumnIndex("curActionBuf")
+            if (bufIndex < 0) return@use false
+            while (cursor.moveToNext()) {
+                val buf = cursor.getBlob(bufIndex) ?: continue
+                val content = runCatching { SnsCommentActionProto.decode(buf).content.orEmpty() }
+                    .getOrDefault("")
+                if (content.isNotEmpty() && isOurAiText(snsKey, content)) return@use true
+            }
+            false
+        }
+    }
 
     private fun unmarkReply(replyKey: String, contentKey: String?) {
         answeredReplies.remove(replyKey)
