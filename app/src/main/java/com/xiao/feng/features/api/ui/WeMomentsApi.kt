@@ -54,6 +54,7 @@ import java.io.OutputStream
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.lang.reflect.Proxy
 import java.nio.file.Path
 import java.util.LinkedList
 import java.util.concurrent.atomic.AtomicReference
@@ -1875,15 +1876,46 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
      * 触发微信从 CDN 下载该朋友圈图片的大图 (相当于点击查看大图), 复用微信自己的 DownloadManager。
      * 与视频的 triggerVideoDownload 同构。
      */
+    /**
+     * `addDownLoadSns` 的第三个参数是宿主在下载任务里回调的解码接口 (mh4.s0)。传 null 时宿主
+     * 下载完成后会在主线程直接调用 `callback.a()`, 触发 NPE 闪退 (open Moments 后必现)。
+     * 这里用动态代理造一个空实现, 所有方法返回默认值, 宿主按"未解码"正常收尾。
+     * 宿主把类型改成抽象类时返回 null, 调用方据此跳过下载而不是继续传 null。
+     */
+    private fun createSnsDownloadCallback(): Any? {
+        val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
+        if (!callbackType.isInterface) {
+            WeLogger.w(TAG, "addDownLoadSns callback is not an interface: $callbackType")
+            return null
+        }
+        return runCatching {
+            Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
+                when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    Short::class.javaPrimitiveType -> 0.toShort()
+                    Byte::class.javaPrimitiveType -> 0.toByte()
+                    Char::class.javaPrimitiveType -> '\u0000'
+                    Float::class.javaPrimitiveType -> 0f
+                    Double::class.javaPrimitiveType -> 0.0
+                    else -> null
+                }
+            }
+        }.onFailure {
+            WeLogger.e(TAG, "failed to create sns download callback", it)
+        }.getOrNull()
+    }
+
     private fun triggerImageDownload(nativeMedia: Any, downType: Int = 2): Boolean {
         return runCatching {
             val manager = methodGetSnsDownManager.method.invoke(null)
             WeLogger.i(TAG, "trigger start: managerNull=${manager == null}, downType=$downType, looper=${Looper.myLooper()}")
 
-            // 复刻查看大图时的调用: DownloadManager.addDownLoadSns(mediaObj, 2, null, timelineScene)。
+            // 复刻查看大图时的调用: DownloadManager.addDownLoadSns(mediaObj, 2, callback, timelineScene)。
             // downType=2 才会选中原图 url (bd4.g, .../0) 并落地 snsb_; downType=1 选的是缩略图 url。
-            // decodeElement 传 null (查看大图路径 tryGetSnsBm 亦传 null), 仅需文件落地, 无需解码回调。
-            val result = methodAddDownLoadSns.method.invoke(manager, nativeMedia, downType, null, timelineSourceScene) as? Boolean == true
+            val callback = createSnsDownloadCallback() ?: return false
+            val result = methodAddDownLoadSns.method.invoke(manager, nativeMedia, downType, callback, timelineSourceScene) as? Boolean == true
             WeLogger.i(TAG, "trigger Moments image download (downType=$downType): result=$result")
             result
         }.getOrElse {
