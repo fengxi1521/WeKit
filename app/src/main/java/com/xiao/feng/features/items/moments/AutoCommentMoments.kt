@@ -61,11 +61,6 @@ object AutoCommentMoments : AutoMomentsBase() {
     private const val MAX_HANDLED_IDS = 500
     private const val MAX_AI_COMMENT_META = 200
     private const val MAX_AI_TEXTS_PER_POST = 20
-    private const val MAX_ANSWERED_REPLIES = 500
-    private const val MAX_REPLY_AGE_SECONDS = 7L * 24 * 3600
-    private const val SCAN_INTERVAL_MS = 60_000L
-    private const val REPLY_POLL_INTERVAL_MS = 45_000L
-    private const val REPLY_POLL_LIMIT = 200
     private const val CACHE_CLEANUP_INTERVAL_MS = 60L * 60_000L
 
     private var commentText by prefOption("moments_auto_comment_text", "")
@@ -85,18 +80,15 @@ object AutoCommentMoments : AutoMomentsBase() {
     private var aiModel by prefOption("moments_auto_comment_ai_model", "deepseek-flash")
     private var aiPersona by prefOption("moments_auto_comment_ai_persona", AutoCommentAi.DEFAULT_PERSONA)
     private var aiMaxImages by prefOption("moments_auto_comment_ai_max_images", 3)
-    private var aiReplyToReplies by prefOption("moments_auto_comment_ai_reply_replies", true)
 
     private var savedAiCommentTexts by prefOption("moments_auto_comment_ai_texts", "")
     private var savedAiCommentHistory by prefOption("moments_auto_comment_ai_history", "")
     private var savedAiCommentIds by prefOption("moments_auto_comment_ai_comment_ids", "")
-    private var savedAnsweredReplies by prefOption("moments_auto_comment_ai_answered", emptySet<String>())
     private var savedAiHistoryAt by prefOption("moments_auto_comment_ai_history_at", "")
 
     private val handledSnsIds = ConcurrentHashMap.newKeySet<String>()
     private val handledAt = ConcurrentHashMap<String, Long>()
     private val lastAttemptAt = ConcurrentHashMap<String, Long>()
-    private val lastScanAt = ConcurrentHashMap<String, Long>()
     private val actionLock = Any()
 
     /** owner wxId -> 是否好友, 避免同一作者的多条朋友圈反复查库。 */
@@ -116,23 +108,12 @@ object AutoCommentMoments : AutoMomentsBase() {
     private val aiCommentHistory = ConcurrentHashMap<String, MutableSet<String>>()
 
     /**
-     * snsTableId -> svrIds of every comment the AI wrote on that post, including replies to
-     * replies. Any incoming comment whose parent is in this set gets answered, so the exchange can
-     * continue for as many rounds as the other side keeps replying.
+     * snsTableId -> svrIds of the comments the AI wrote on that post, so the post's own rows can be
+     * recognised when the host wrote them without a usable talker/isSend combination.
      */
     private val aiCommentIds = ConcurrentHashMap<String, MutableSet<Long>>()
 
-    private val answeredReplies = ConcurrentHashMap.newKeySet<String>()
     private val aiReplyLock = Any()
-
-    @Volatile
-    private var active = false
-
-    @Volatile
-    private var replyHookInstalled = false
-
-    @Volatile
-    private var replyPollThread: Thread? = null
 
     @Volatile
     private var lastActionSentAt = 0L
@@ -142,7 +123,6 @@ object AutoCommentMoments : AutoMomentsBase() {
 
     override fun onEnable() {
         startAutomation()
-        active = true
         val now = System.currentTimeMillis()
         handledSnsIds.clear()
         handledAt.clear()
@@ -157,45 +137,15 @@ object AutoCommentMoments : AutoMomentsBase() {
         cleanupExpiredCaches(now)
         WeMomentsApi.methodReplaceUserBySnsId.hookAfter {
             if (result != true) return@hookAfter
-            val snsInfo = args[1]!!
+            // 宿主在部分刷新路径上会传 null, 直接强转会 NPE 并让朋友圈页面闪退。
+            val snsInfo = args[1] ?: return@hookAfter
             processSnsInfoAsync(snsInfo, "storage")
-            // The host rewrites the whole post when comments sync, which is the only chance to see
-            // replies on a post the user never opens again.
-            scanStoredCommentReplies(snsInfo)
         }
-        installReplyHook()
         installTimelineHooks()
-        startReplyPolling()
     }
 
     override fun onDisable() {
-        active = false
         stopAutomation()
-    }
-
-    /**
-     * 主动轮询 `SnsComment` 表兜底：评论同步只写评论表、不一定重写 `SnsInfo`，单靠 hook 会漏掉
-     * 别人对 AI 评论的回复。这里只读最近 7 天的评论行，再按 AI 评论过的 snsId 过滤。
-     */
-    private fun startReplyPolling() {
-        if (replyPollThread?.isAlive == true) return
-        replyPollThread = kotlin.concurrent.thread(
-            name = "moments-ai-reply-poll",
-            isDaemon = true,
-        ) {
-            while (active) {
-                try {
-                    Thread.sleep(REPLY_POLL_INTERVAL_MS)
-                } catch (_: InterruptedException) {
-                    return@thread
-                }
-                runCatching { maybeCleanupExpiredCaches() }
-                    .onFailure { WeLogger.w(TAG, "failed to clean up Moments caches", it) }
-                if (!active || !aiReplyToReplies) continue
-                runCatching { pollStoredReplies() }
-                    .onFailure { WeLogger.w(TAG, "failed to poll stored Moments replies", it) }
-            }
-        }
     }
 
     private fun maybeCleanupExpiredCaches() {
@@ -228,7 +178,6 @@ object AutoCommentMoments : AutoMomentsBase() {
             savedHandledAt = DefaultJson.encodeToString(handledAt.toMap())
         }
         MomentsCacheRetention.prune(lastAttemptAt, { it }, now)
-        MomentsCacheRetention.prune(lastScanAt, { it }, now)
 
         synchronized(aiReplyLock) {
             var aiChanged = false
@@ -255,68 +204,6 @@ object AutoCommentMoments : AutoMomentsBase() {
         if (cutoffSeconds > prunedBeforeSeconds) prunedBeforeSeconds = cutoffSeconds
     }
 
-    private fun pollStoredReplies() {
-        if (!active || !aiReplyToReplies) return
-        val knownPosts = synchronized(aiReplyLock) { aiCommentHistory.keys.toSet() }
-        if (knownPosts.isEmpty()) return
-        val minCreateTime = System.currentTimeMillis() / 1000 - MAX_REPLY_AGE_SECONDS
-        WeMomentsApi.rawQuerySnsInfo(
-            "SELECT snsID, commentSvrID, parentID, talker, isSend, curActionBuf, createTime " +
-                "FROM SnsComment WHERE createTime > ? ORDER BY createTime DESC LIMIT $REPLY_POLL_LIMIT",
-            arrayOf(minCreateTime.toString()),
-        ).use { cursor ->
-            val snsIndex = cursor.getColumnIndex("snsID")
-            val idIndex = cursor.getColumnIndex("commentSvrID")
-            val parentIndex = cursor.getColumnIndex("parentID")
-            val talkerIndex = cursor.getColumnIndex("talker")
-            val sendIndex = cursor.getColumnIndex("isSend")
-            val bufIndex = cursor.getColumnIndex("curActionBuf")
-            val timeIndex = cursor.getColumnIndex("createTime")
-            if (snsIndex < 0 || idIndex < 0 || parentIndex < 0 || talkerIndex < 0 || sendIndex < 0 || bufIndex < 0) return
-            while (cursor.moveToNext()) {
-                val snsId = cursor.getLong(snsIndex)
-                if (snsId.toString() !in knownPosts) continue
-                val buf = cursor.getBlob(bufIndex) ?: continue
-                val createdRaw = if (timeIndex >= 0) cursor.getLong(timeIndex) else 0L
-                handleCommentRow(
-                    snsId = snsId,
-                    commentId = cursor.getLong(idIndex),
-                    parentId = cursor.getLong(parentIndex),
-                    talker = cursor.getString(talkerIndex).orEmpty(),
-                    isSend = cursor.getInt(sendIndex) != 0,
-                    text = runCatching {
-                        SnsCommentActionProto.decode(buf).content.orEmpty()
-                    }.getOrDefault(""),
-                    createdSeconds = if (createdRaw > 1_000_000_000_000L) createdRaw / 1000 else createdRaw,
-                )
-            }
-        }
-    }
-
-    /**
-     * Comment rows reach us through three host paths, all feeding [handleCommentRow]:
-     * - `SnsComment.convertTo()` when a row is written (our own sends reveal their server id, and
-     *   an incoming reply arrives with its `parentID`);
-     * - `SnsComment.convertFrom(Cursor)` when the host loads a post's comments;
-     * - a `SnsComment` table scan whenever the post itself is rewritten.
-     * Hooked once because the hook framework keeps them installed after the feature is switched
-     * off; [active] gates the callback.
-     */
-    private fun installReplyHook() {
-        if (replyHookInstalled) return
-        replyHookInstalled = true
-        WeMomentsApi.methodSnsCommentConvertTo.hookAfter {
-            if (!active || !aiReplyToReplies) return@hookAfter
-            runCatching { inspectComment(thisObject!!) }
-                .onFailure { WeLogger.w(TAG, "failed to inspect written Moments comment", it) }
-        }
-        WeMomentsApi.methodSnsCommentConvertFromCursor.hookAfter {
-            if (!active || !aiReplyToReplies) return@hookAfter
-            runCatching { inspectComment(thisObject!!) }
-                .onFailure { WeLogger.w(TAG, "failed to inspect loaded Moments comment", it) }
-        }
-    }
-
     override fun onClick(context: ComponentActivity) {
         showComposeDialog(context) {
             var textInput by remember { mutableStateOf(commentText) }
@@ -330,7 +217,6 @@ object AutoCommentMoments : AutoMomentsBase() {
             var modelInput by remember { mutableStateOf(aiModel) }
             var personaInput by remember { mutableStateOf(aiPersona) }
             var maxImagesInput by remember { mutableIntStateOf(aiMaxImages) }
-            var replyRepliesInput by remember { mutableStateOf(aiReplyToReplies) }
             var retentionInput by remember { mutableIntStateOf(MomentsCacheRetention.normalizedDays()) }
             var friends by remember { mutableStateOf<List<IWeContact>?>(null) }
 
@@ -361,17 +247,6 @@ object AutoCommentMoments : AutoMomentsBase() {
                             )
                         }
                         if (aiEnabledInput) {
-                            item {
-                                SwitchWidget(
-                                    title = stringResource(R.string.moments_auto_comment_ai_reply_replies_title),
-                                    description = stringResource(R.string.moments_auto_comment_ai_reply_replies_description),
-                                    checked = replyRepliesInput,
-                                    onCheckedChange = {
-                                        replyRepliesInput = it
-                                        aiReplyToReplies = it
-                                    },
-                                )
-                            }
                             item {
                                 TextFieldDialogWidget(
                                     title = stringResource(R.string.moments_auto_comment_ai_api_key_title),
@@ -611,6 +486,7 @@ object AutoCommentMoments : AutoMomentsBase() {
 
     private fun processSnsInfo(snsInfo: Any, source: String, scope: AutomationScope) {
         if (!isAutomationCurrent(scope)) return
+        maybeCleanupExpiredCaches()
 
         val owner = WeMomentsApi.getOwnerWxId(snsInfo)?.trim().orEmpty()
         if (owner.isBlank() || owner == WeApi.selfWxId) return
@@ -792,20 +668,18 @@ object AutoCommentMoments : AutoMomentsBase() {
     fun markCommentHandled(snsTableId: String) = rememberHandled(snsTableId)
 
     /**
-     * 清空 AI 评论 / AI 回复的持久化缓存及内存镜像。
+     * 清空 AI 评论的持久化缓存及内存镜像。
      *
-     * 这些标记保存在 KvStore(即微信内部存储)中, 清理后模块会忘记评论过哪些朋友圈、
-     * 回复过哪些人, 相当于重新开始。
+     * 这些标记保存在 KvStore(即微信内部存储)中, 清理后模块会忘记评论过哪些朋友圈,
+     * 相当于重新开始。
      */
     fun clearAiCaches() {
         synchronized(aiReplyLock) {
             aiCommentTexts.clear()
             aiCommentHistory.clear()
             aiCommentIds.clear()
-            answeredReplies.clear()
             aiHistoryAt.clear()
             savedAiCommentIds = ""
-            savedAnsweredReplies = emptySet()
             savedAiHistoryAt = ""
             persistAiCommentState()
         }
@@ -814,10 +688,8 @@ object AutoCommentMoments : AutoMomentsBase() {
         lastAttemptAt.clear()
         savedHandledIds = emptySet()
         savedHandledAt = ""
-        WeLogger.i(TAG, "cleared AI comment and reply caches")
+        WeLogger.i(TAG, "cleared AI comment caches")
     }
-
-    // ==================== Replies to our own AI comment ====================
 
     /** Remembers the comment we posted so its own DB row can be recognised later. */
     private fun rememberAiComment(snsTableId: String, text: String) {
@@ -868,307 +740,12 @@ object AutoCommentMoments : AutoMomentsBase() {
     private fun hasAiCommentHistory(snsTableId: String): Boolean =
         aiCommentTexts.containsKey(snsTableId) || aiCommentHistory.containsKey(snsTableId)
 
-    private fun recordAiCommentId(snsTableId: String, commentSvrId: Long) {
-        if (commentSvrId == 0L) return
-        synchronized(aiReplyLock) {
-            val ids = aiCommentIds.getOrPut(snsTableId) { ConcurrentHashMap.newKeySet() }
-            if (!ids.add(commentSvrId)) return
-            trimAiCommentIds()
-            savedAiCommentIds = DefaultJson.encodeToString(aiCommentIds.mapValues { it.value.toList() })
-        }
-        WeLogger.i(TAG, "recorded our Moments comment id, sns=$snsTableId, id=$commentSvrId")
-    }
-
-    /** Extracts the fields of a comment entity the host just wrote or loaded. */
-    private fun inspectComment(comment: Any) {
-        val isSend = readCommentFlag(comment, "field_isSend") ?: return
-        val snsId = readCommentLong(comment, "field_snsID").takeIf { it != 0L }
-            ?: readCommentLong(comment, "field_snsId")
-        if (snsId == 0L) return
-        val createdRaw = readCommentLong(comment, "field_createTime")
-        handleCommentRow(
-            snsId = snsId,
-            commentId = readCommentLong(comment, "field_commentSvrID"),
-            parentId = readCommentLong(comment, "field_parentID"),
-            talker = comment.reflekt().getField("field_talker", true) as? String ?: return,
-            isSend = isSend,
-            text = commentText(comment),
-            createdSeconds = if (createdRaw > 1_000_000_000_000L) createdRaw / 1000 else createdRaw,
-        )
-    }
-
-    private fun readCommentLong(comment: Any, name: String): Long =
-        (comment.reflekt().getField(name, true) as? Number)?.toLong() ?: 0L
-
-    private fun readCommentFlag(comment: Any, name: String): Boolean? =
-        when (val value = comment.reflekt().getField(name, true)) {
-            is Boolean -> value
-            is Number -> value.toInt() != 0
-            else -> null
-        }
-
-    /**
-     * Decides what a single comment row means for the AI conversation:
-     * - one of our sent rows contributes its server id;
-     * - an incoming reply is answered when its parent is a comment the AI wrote.
-     */
-    private fun handleCommentRow(
-        snsId: Long,
-        commentId: Long,
-        parentId: Long,
-        talker: String,
-        isSend: Boolean,
-        text: String,
-        createdSeconds: Long,
-    ) {
-        val snsKey = snsId.toString()
-        if (isSend) {
-            // 自己发出的评论 isSend 已经能说明是谁, 不再强依赖 talker 字段。
-            if (commentId == 0L) return
-            if (!isOurAiText(snsKey, text)) return
-            recordAiCommentId(snsKey, commentId)
-            return
-        }
-        // 8.0.78 上 sendComment 写出的行可能 isSend=0、talker 也不是自己。只要内容就是本模块
-        // 生成过的文本, 那它就是我们自己的评论/回复, 绝不能再当成「别人回复」继续追评,
-        // 否则会自己回复自己, 一条接一条刷屏。
-        if (isOurAiText(snsKey, text)) {
-            if (commentId != 0L) recordAiCommentId(snsKey, commentId)
-            return
-        }
-        if (parentId == 0L || commentId == 0L) return
-        if (talker.isBlank() || talker == WeApi.selfWxId) return
-        if (text.isBlank()) return
-        // Only posts the AI has commented on can have a reply aimed at it.
-        if (!hasAiCommentHistory(snsKey) && parentId !in aiCommentIds[snsKey].orEmpty()) return
-        if (createdSeconds > 0 &&
-            System.currentTimeMillis() / 1000 - createdSeconds > MAX_REPLY_AGE_SECONDS
-        ) return
-        if ("$snsKey:$commentId" in answeredReplies) return
-        // 同一条回复可能先以本地 id、后以服务端 id 出现两次; 用内容指纹兜底避免回复两遍。
-        val contentKey = replyContentKey(snsKey, talker, createdSeconds, text)
-        if (contentKey != null && contentKey in answeredReplies) return
-        WeLogger.i(
-            TAG,
-            "incoming Moments reply, sns=$snsKey, comment=$commentId, parent=$parentId, talker=$talker",
-        )
-        submitItemWork { answerIncomingReply(snsId, commentId, parentId, talker, text, contentKey) }
-    }
-
-    private fun replyContentKey(snsKey: String, talker: String, createdSeconds: Long, text: String): String? {
-        val normalized = text.trim()
-        if (normalized.isEmpty() || createdSeconds <= 0L) return null
-        return "$snsKey:content:$talker:$createdSeconds:$normalized"
-    }
-
-    private fun answerIncomingReply(
-        snsId: Long,
-        commentSvrId: Long,
-        parentId: Long,
-        talker: String,
-        replyText: String,
-        contentKey: String?,
-    ) {
-        val replyKey = "$snsId:$commentSvrId"
-        runCatching {
-            if (!answeredReplies.add(replyKey)) return@runCatching
-            if (contentKey != null && !answeredReplies.add(contentKey)) return@runCatching
-            // 父评论还在本地就精确判断是不是 AI 写的；父评论 id 对不上（自己的评论可能先以 0
-            // 存库、之后才补服务端 id）时，退回“这条动态上 AI 评论过”的判断。
-            val parent = lookupParentComment(snsId, parentId)
-            val ourComment = parent.text ?: if (!parent.found) aiCommentTexts[snsId.toString()] else null
-            if (ourComment == null) {
-                // The parent row may still be in flight; a later trigger re-inspects this reply.
-                answeredReplies.remove(replyKey)
-                if (contentKey != null) answeredReplies.remove(contentKey)
-                return@runCatching
-            }
-            replyToAiComment(snsId, commentSvrId, talker, replyText, replyKey, contentKey, ourComment)
-        }.onFailure {
-            answeredReplies.remove(replyKey)
-            if (contentKey != null) answeredReplies.remove(contentKey)
-            WeLogger.w(TAG, "failed to reply to an AI comment", it)
-        }
-    }
-
-    private class ParentComment(val found: Boolean, val text: String?)
-
-    /**
-     * 查询被回复的父评论。`found=false` 表示本地查不到这一行（id 尚未同步），此时由调用方
-     * 退回按动态级 AI 评论历史判断。
-     */
-    private fun lookupParentComment(snsId: Long, commentSvrId: Long): ParentComment {
-        if (commentSvrId == 0L) return ParentComment(false, null)
-        return runCatching {
-            WeMomentsApi.rawQuerySnsInfo(
-                "SELECT * FROM SnsComment WHERE snsID = ? AND commentSvrID = ?",
-                arrayOf(snsId.toString(), commentSvrId.toString()),
-            ).use { cursor ->
-                if (!cursor.moveToFirst()) return@use ParentComment(false, null)
-                val talkerIndex = cursor.getColumnIndex("talker")
-                val sendIndex = cursor.getColumnIndex("isSend")
-                val bufIndex = cursor.getColumnIndex("curActionBuf")
-                if (bufIndex < 0) return@use ParentComment(true, null)
-                val isSend = sendIndex >= 0 && cursor.getInt(sendIndex) != 0
-                val talker = if (talkerIndex >= 0) cursor.getString(talkerIndex).orEmpty() else ""
-                val ours = isSend || talker == WeApi.selfWxId
-                if (!ours) return@use ParentComment(true, null)
-                val buf = cursor.getBlob(bufIndex) ?: return@use ParentComment(true, null)
-                val text = SnsCommentActionProto.decode(buf).content.orEmpty()
-                ParentComment(true, text.takeIf { isOurAiText(snsId.toString(), it) })
-            }
-        }.onFailure {
-            WeLogger.w(TAG, "failed to query SnsComment row, sns=$snsId, comment=$commentSvrId", it)
-        }.getOrElse { ParentComment(false, null) }
-    }
-
-    /** Re-reads a post's stored comments when the host rewrites the post after syncing. */
-    private fun scanStoredCommentReplies(snsInfo: Any) {
-        val snsId = WeMomentsApi.getSnsIdLong(snsInfo) ?: return
-        val snsKey = snsId.toString()
-        if (!hasAiCommentHistory(snsKey)) return
-        val now = System.currentTimeMillis()
-        val last = lastScanAt[snsKey] ?: 0L
-        if (now - last < SCAN_INTERVAL_MS) return
-        if (lastScanAt.size > MAX_AI_COMMENT_META) lastScanAt.clear()
-        lastScanAt[snsKey] = now
-        submitItemWork {
-            runCatching { scanStoredComments(snsId) }
-                .onFailure { WeLogger.w(TAG, "failed to scan stored Moments comments", it) }
-        }
-    }
-
-    private fun scanStoredComments(snsId: Long) {
-        if (!active || !aiReplyToReplies) return
-        WeMomentsApi.rawQuerySnsInfo(
-            "SELECT * FROM SnsComment WHERE snsID = ?",
-            arrayOf(snsId.toString()),
-        ).use { cursor ->
-            val idIndex = cursor.getColumnIndex("commentSvrID")
-            val parentIndex = cursor.getColumnIndex("parentID")
-            val talkerIndex = cursor.getColumnIndex("talker")
-            val sendIndex = cursor.getColumnIndex("isSend")
-            val bufIndex = cursor.getColumnIndex("curActionBuf")
-            val timeIndex = cursor.getColumnIndex("createTime")
-            if (idIndex < 0 || parentIndex < 0 || talkerIndex < 0 || sendIndex < 0 || bufIndex < 0) return
-            while (cursor.moveToNext()) {
-                val buf = cursor.getBlob(bufIndex) ?: continue
-                val createdRaw = if (timeIndex >= 0) cursor.getLong(timeIndex) else 0L
-                handleCommentRow(
-                    snsId = snsId,
-                    commentId = cursor.getLong(idIndex),
-                    parentId = cursor.getLong(parentIndex),
-                    talker = cursor.getString(talkerIndex).orEmpty(),
-                    isSend = cursor.getInt(sendIndex) != 0,
-                    text = runCatching {
-                        SnsCommentActionProto.decode(buf).content.orEmpty()
-                    }.getOrDefault(""),
-                    createdSeconds = if (createdRaw > 1_000_000_000_000L) createdRaw / 1000 else createdRaw,
-                )
-            }
-        }
-    }
-
-    private fun replyToAiComment(
-        snsId: Long,
-        commentSvrId: Long,
-        talker: String,
-        replyText: String,
-        replyKey: String,
-        contentKey: String?,
-        ourComment: String,
-    ) {
-        val scope = captureAutomationScope()
-        if (scope == null || !isAutomationCurrent(scope) || !aiEnabled || !aiReplyToReplies) {
-            unmarkReply(replyKey, contentKey)
-            return
-        }
-        val snsInfo = WeMomentsApi.getSnsInfoBySnsId(snsId)
-        if (snsInfo == null || WeMomentsApi.isDeleted(snsInfo)) {
-            unmarkReply(replyKey, contentKey)
-            return
-        }
-        // 本地评论表里已经有针对这条评论的回复时绝不再发(标记丢失、重复触发都不会造成二次回复)。
-        if (hasSentReplyTo(snsId, commentSvrId)) {
-            persistAnsweredReplies()
-            return
-        }
-        val replyAuthor = runCatching { WeDatabaseApi.getDisplayName(talker) }.getOrDefault(talker)
-        val generated = AutoCommentAi.generateReply(
-            config = aiConfig(),
-            postText = WeMomentsApi.getContentText(snsInfo).orEmpty(),
-            ourComment = ourComment,
-            replyAuthor = replyAuthor,
-            replyText = replyText,
-        )
-        if (generated == null) {
-            unmarkReply(replyKey, contentKey)
-            WeLogger.w(TAG, "no AI reply generated, sns=$snsId")
-            return
-        }
-        val snsKey = snsId.toString()
-        // Remember the text before sending, so the host-written row of this reply is recognised and
-        // its server id joins aiCommentIds — that is what allows the next round to be answered.
-        rememberAiComment(snsKey, generated)
-        val result = WeMomentsApi.comment(
-            snsInfo = snsInfo,
-            content = generated,
-            replyCommentId = commentSvrId,
-            replyUsername = talker,
-        )
-        if (result.sent) {
-            persistAnsweredReplies()
-            WeLogger.i(TAG, "AI replied to comment, sns=$snsId, talker=$talker")
-        } else {
-            // 请求已经发出, 即使宿主回报失败也保持已回复标记, 避免下一轮扫描再补一条。
-            persistAnsweredReplies()
-            WeLogger.w(TAG, "failed to send AI comment reply, sns=$snsId, message=${result.message}")
-        }
-    }
-
-    private fun hasSentReplyTo(snsId: Long, parentCommentId: Long): Boolean {
-        val snsKey = snsId.toString()
-        if (WeMomentsApi.rawQuerySnsInfo(
-                "SELECT 1 FROM SnsComment WHERE snsID = ? AND parentID = ? AND (isSend = 1 OR talker = ?) LIMIT 1",
-                arrayOf(snsKey, parentCommentId.toString(), WeApi.selfWxId),
-            ).use { it.moveToFirst() }
-        ) return true
-        // 自己的回复行也可能是 isSend=0 / talker 不是自己; 用「这条评论下有没有 AI 写过的文本」
-        // 兜底, 避免重启或标记丢失后对同一条回复再回一遍。
-        if (!hasAiCommentHistory(snsKey)) return false
-        return WeMomentsApi.rawQuerySnsInfo(
-            "SELECT curActionBuf FROM SnsComment WHERE snsID = ? AND parentID = ?",
-            arrayOf(snsKey, parentCommentId.toString()),
-        ).use { cursor ->
-            val bufIndex = cursor.getColumnIndex("curActionBuf")
-            if (bufIndex < 0) return@use false
-            while (cursor.moveToNext()) {
-                val buf = cursor.getBlob(bufIndex) ?: continue
-                val content = runCatching { SnsCommentActionProto.decode(buf).content.orEmpty() }
-                    .getOrDefault("")
-                if (content.isNotEmpty() && isOurAiText(snsKey, content)) return@use true
-            }
-            false
-        }
-    }
-
-    private fun unmarkReply(replyKey: String, contentKey: String?) {
-        answeredReplies.remove(replyKey)
-        if (contentKey != null) answeredReplies.remove(contentKey)
-    }
-
-    private fun commentText(comment: Any): String {
-        val buf = comment.reflekt().getField("field_curActionBuf", true) as? ByteArray ?: return ""
-        return runCatching { SnsCommentActionProto.decode(buf).content.orEmpty() }.getOrDefault("")
-    }
-
     private fun loadAiReplyState() {
         synchronized(aiReplyLock) {
             aiCommentTexts.clear()
             aiCommentHistory.clear()
             aiCommentIds.clear()
             aiHistoryAt.clear()
-            answeredReplies.clear()
             runCatching { DefaultJson.decodeFromString<Map<String, String>>(savedAiCommentTexts) }
                 .getOrNull()?.let(aiCommentTexts::putAll)
             runCatching { DefaultJson.decodeFromString<Map<String, List<String>>>(savedAiCommentHistory) }
@@ -1194,7 +771,6 @@ object AutoCommentMoments : AutoMomentsBase() {
             val now = System.currentTimeMillis()
             aiCommentHistory.keys.forEach { aiHistoryAt.putIfAbsent(it, now) }
             aiCommentIds.keys.forEach { aiHistoryAt.putIfAbsent(it, now) }
-            answeredReplies.addAll(savedAnsweredReplies)
         }
     }
 
@@ -1214,17 +790,6 @@ object AutoCommentMoments : AutoMomentsBase() {
         val overflow = aiCommentIds.size - MAX_AI_COMMENT_META
         if (overflow <= 0) return
         aiCommentIds.keys.asSequence().take(overflow).toList().forEach { aiCommentIds.remove(it) }
-    }
-
-    private fun persistAnsweredReplies() {
-        if (answeredReplies.size > MAX_ANSWERED_REPLIES) {
-            val iterator = answeredReplies.iterator()
-            while (answeredReplies.size > MAX_ANSWERED_REPLIES && iterator.hasNext()) {
-                iterator.next()
-                iterator.remove()
-            }
-        }
-        savedAnsweredReplies = answeredReplies.toSet()
     }
 
     private fun canAttempt(snsTableId: String): Boolean = synchronized(lastAttemptAt) {
