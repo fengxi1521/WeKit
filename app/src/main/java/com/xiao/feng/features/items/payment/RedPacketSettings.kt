@@ -617,12 +617,12 @@ object RedPacketSettings {
                                 }
                             } else {
                                 days.forEach { (day, stat) ->
-                                    val dayTitle = if (day == today) {
-                                        stringResource(R.string.payment_red_packet_stats_today, day)
-                                    } else {
-                                        day
-                                    }
                                     item(key = "stats_day_$day") {
+                                        val dayTitle = if (day == today) {
+                                            stringResource(R.string.payment_red_packet_stats_today, day)
+                                        } else {
+                                            day
+                                        }
                                         BaseWidget(
                                             iconPlaceholder = false,
                                             title = dayTitle,
