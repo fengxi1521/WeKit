@@ -3734,6 +3734,12 @@
     <string name="payment_red_packet_stats_summary">%1$d 个 · ¥%2$.2f</string>
     <string name="payment_red_packet_stats_today">今天 (%1$s)</string>
     <string name="payment_red_packet_stats_empty">暂无统计数据</string>
+    <string name="payment_red_packet_stats_rank_title">%1$s · 群排行</string>
+    <string name="payment_red_packet_stats_order">排序方式</string>
+    <string name="payment_red_packet_stats_order_desc">按金额从高到低，点击切换</string>
+    <string name="payment_red_packet_stats_order_asc">按金额从低到高，点击切换</string>
+    <string name="payment_red_packet_stats_rank_empty">这些群里没有抢到红包的记录</string>
+    <string name="payment_red_packet_stats_loading">加载中…</string>
     <string name="payment_red_packet_stats_clear">清除统计</string>
     <string name="payment_red_packet_stats_clear_confirm">确定清除全部红包统计数据吗？此操作不可撤销。</string>
     <string name="payment_red_packet_default_grab">默认抢红包</string>
@@ -4469,6 +4475,12 @@
     <string name="auto_repeat_exclude_title">不复读关键词</string>
     <string name="auto_repeat_exclude_description">消息包含这些词时不复读；用逗号、空格或顿号分隔</string>
     <string name="auto_repeat_exclude_empty">未设置</string>
+    <string name="auto_repeat_exclude_count">%1$d 个关键词</string>
+    <string name="auto_repeat_exclude_hint">输入关键词</string>
+    <string name="auto_repeat_exclude_add">添加</string>
+    <string name="auto_repeat_exclude_delete">删除</string>
+    <string name="auto_repeat_exclude_mode_exact">完全匹配</string>
+    <string name="auto_repeat_exclude_mode_contains">不完全匹配</string>
     <string name="auto_repeat_exclude_exact_title">完全匹配</string>
     <string name="auto_repeat_exclude_exact_description">开启后仅当整条消息与关键词完全一致时才跳过；关闭时只要包含关键词就跳过</string>
     <string name="auto_repeat_dedup_title">同一句冷却时间</string>
@@ -4599,6 +4611,10 @@
     <string name="at_reply_select_title">选择生效群聊</string>
     <string name="at_reply_delay_title">回复延迟</string>
     <string name="at_reply_delay_description">被 @ 后等待多久再回复，更像真人</string>
+    <string name="at_reply_window_title">艾特频率限制</string>
+    <string name="at_reply_window_description">这段时间内被连续 @ 只回应设定的次数；0 表示不限制</string>
+    <string name="at_reply_window_max_title">窗口内最多回复</string>
+    <string name="at_reply_window_max_description">同一群在这段时间内最多回应几次 @</string>
     <string name="at_reply_context_title">上下文条数</string>
     <string name="at_reply_context_description">回复前分析最近多少条群消息；条数越多越不容易答非所问，0 表示只看被 @ 的那一条</string>
     <string name="at_reply_persona_title">人设提示词</string>

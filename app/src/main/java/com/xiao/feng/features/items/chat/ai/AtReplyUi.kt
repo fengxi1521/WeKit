@@ -43,6 +43,8 @@ fun showAtReplyDialog(context: Context) {
         var quoteSource by remember { mutableStateOf(AtReply.quoteSource) }
         var quoteProbabilityInput by remember { mutableIntStateOf(AtReply.quoteProbability) }
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
+        var windowSecondsInput by remember { mutableIntStateOf(AtReply.windowSeconds) }
+        var windowMaxRepliesInput by remember { mutableIntStateOf(AtReply.windowMaxReplies) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
         var groups by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
@@ -211,6 +213,42 @@ fun showAtReplyDialog(context: Context) {
                                         AtReply.replyDelaySeconds = it
                                     },
                                 )
+                            }
+                        }
+                        item {
+                            BaseItemContainer {
+                                IntNumberPickerWidget(
+                                    title = stringResource(R.string.at_reply_window_title),
+                                    description = stringResource(R.string.at_reply_window_description),
+                                    value = windowSecondsInput,
+                                    startInt = 0,
+                                    endInt = 120,
+                                    stepSize = 5,
+                                    valueSuffix = "s",
+                                    onValueChange = {
+                                        windowSecondsInput = it
+                                        AtReply.windowSeconds = it
+                                    },
+                                )
+                            }
+                        }
+                        if (windowSecondsInput > 0) {
+                            item {
+                                BaseItemContainer {
+                                    IntNumberPickerWidget(
+                                        title = stringResource(R.string.at_reply_window_max_title),
+                                        description = stringResource(R.string.at_reply_window_max_description),
+                                        value = windowMaxRepliesInput,
+                                        startInt = 1,
+                                        endInt = 10,
+                                        stepSize = 1,
+                                        valueSuffix = "",
+                                        onValueChange = {
+                                            windowMaxRepliesInput = it
+                                            AtReply.windowMaxReplies = it
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

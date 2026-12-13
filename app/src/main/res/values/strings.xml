@@ -3695,6 +3695,12 @@
     <string name="payment_red_packet_stats_summary">%1$d grabbed · ¥%2$.2f</string>
     <string name="payment_red_packet_stats_today">Today (%1$s)</string>
     <string name="payment_red_packet_stats_empty">No statistics yet</string>
+    <string name="payment_red_packet_stats_rank_title">%1$s · Group ranking</string>
+    <string name="payment_red_packet_stats_order">Sort order</string>
+    <string name="payment_red_packet_stats_order_desc">Amount, high to low. Tap to switch</string>
+    <string name="payment_red_packet_stats_order_asc">Amount, low to high. Tap to switch</string>
+    <string name="payment_red_packet_stats_rank_empty">No red packets grabbed in these groups</string>
+    <string name="payment_red_packet_stats_loading">Loading…</string>
     <string name="payment_red_packet_stats_clear">Clear statistics</string>
     <string name="payment_red_packet_stats_clear_confirm">Clear all red packet statistics? This cannot be undone.</string>
     <string name="payment_red_packet_default_grab">Claim red packets by default</string>
@@ -4439,6 +4445,12 @@
     <string name="auto_repeat_exclude_title">Never repeat keywords</string>
     <string name="auto_repeat_exclude_description">Messages containing these words are not repeated. Separate words with commas, spaces, or enumeration marks.</string>
     <string name="auto_repeat_exclude_empty">Not set</string>
+    <string name="auto_repeat_exclude_count">%1$d keywords</string>
+    <string name="auto_repeat_exclude_hint">Enter a keyword</string>
+    <string name="auto_repeat_exclude_add">Add</string>
+    <string name="auto_repeat_exclude_delete">Delete</string>
+    <string name="auto_repeat_exclude_mode_exact">Exact</string>
+    <string name="auto_repeat_exclude_mode_contains">Partial</string>
     <string name="auto_repeat_exclude_exact_title">Exact match only</string>
     <string name="auto_repeat_exclude_exact_description">On: skip only when the whole message equals a keyword. Off: skip when the message contains a keyword.</string>
     <string name="auto_repeat_dedup_title">Same message cooldown</string>
@@ -4569,6 +4581,10 @@
     <string name="at_reply_select_title">Select groups</string>
     <string name="at_reply_delay_title">Reply delay</string>
     <string name="at_reply_delay_description">How long to wait after being mentioned before replying, which feels more human</string>
+    <string name="at_reply_window_title">Mention rate limit</string>
+    <string name="at_reply_window_description">Reply at most the configured times within this window; 0 disables the limit</string>
+    <string name="at_reply_window_max_title">Replies per window</string>
+    <string name="at_reply_window_max_description">How many mentions in one group may be answered within the window</string>
     <string name="at_reply_context_title">Context messages</string>
     <string name="at_reply_context_description">How many recent group messages to analyze before replying; more context avoids off-topic replies. 0 means only the message that mentioned you</string>
     <string name="at_reply_persona_title">Persona prompt</string>

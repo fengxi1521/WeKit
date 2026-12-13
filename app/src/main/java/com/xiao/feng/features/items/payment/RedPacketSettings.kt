@@ -16,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import com.composables.icons.materialsymbols.outlined.Add
 import com.composables.icons.materialsymbols.outlined.Delete
 import com.xiao.feng.R
 import com.xiao.feng.i18n.LocalXiaoFengLocalizedContext
+import com.xiao.feng.features.api.core.WeApi
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.models.IWeContact
 import com.xiao.feng.data.JsonDataMigration
@@ -309,12 +311,23 @@ object RedPacketSettings {
         val amountCents: Long = 0L,
     )
 
+    /** 某个群抢到的红包数量与金额。 */
+    @Serializable
+    data class GroupStat(
+        val count: Int = 0,
+        val amountCents: Long = 0L,
+    )
+
     /** 抢红包统计, 按天累计。 */
     @Serializable
     data class Stats(
         val count: Int = 0,
         val amountCents: Long = 0L,
         val daily: Map<String, DayStat> = emptyMap(),
+        /** 按群累计, 用于总排行。 */
+        val groups: Map<String, GroupStat> = emptyMap(),
+        /** 按天再按群累计, 用于每天明细里的群排行; key 为 yyyy-MM-dd。 */
+        val dailyGroups: Map<String, Map<String, GroupStat>> = emptyMap(),
     )
 
     /** 旧版本只存了累计与当天汇总, 读取时并进 [Stats.daily], 避免升级后丢掉当天的数据。 */
@@ -338,10 +351,15 @@ object RedPacketSettings {
         )
     }
 
-    fun recordGrab(amountCents: Long) {
+    /** 记录一次抢到红包; [talker] 是红包所在会话, 群聊会同时计入群排行。 */
+    fun recordGrab(talker: String, amountCents: Long) {
         val today = LocalDate.now().toString()
         val current = stats()
         val todayStat = current.daily[today] ?: DayStat()
+        val isGroup = talker.isGroupChatWxId
+        val groupStat = current.groups[talker] ?: GroupStat()
+        val todayGroups = current.dailyGroups[today] ?: emptyMap()
+        val todayGroupStat = todayGroups[talker] ?: GroupStat()
         statsRaw = DefaultJson.encodeToString(
             current.copy(
                 count = current.count + 1,
@@ -350,6 +368,20 @@ object RedPacketSettings {
                     today to DayStat(
                         count = todayStat.count + 1,
                         amountCents = todayStat.amountCents + amountCents,
+                    )
+                ),
+                groups = if (!isGroup) current.groups else current.groups + (
+                    talker to GroupStat(
+                        count = groupStat.count + 1,
+                        amountCents = groupStat.amountCents + amountCents,
+                    )
+                ),
+                dailyGroups = if (!isGroup) current.dailyGroups else current.dailyGroups + (
+                    today to todayGroups + (
+                        talker to GroupStat(
+                            count = todayGroupStat.count + 1,
+                            amountCents = todayGroupStat.amountCents + amountCents,
+                        )
                     )
                 ),
             ),
@@ -564,6 +596,16 @@ object RedPacketSettings {
                                         stats.count,
                                         stats.amountCents / 100.0,
                                     ),
+                                    onClick = {
+                                        showGroupRankingDialog(
+                                            context,
+                                            context.getString(
+                                                R.string.payment_red_packet_stats_rank_title,
+                                                context.getString(R.string.payment_red_packet_stats_total),
+                                            ),
+                                            stats.groups,
+                                        )
+                                    },
                                 )
                             }
                             if (days.isEmpty()) {
@@ -575,19 +617,30 @@ object RedPacketSettings {
                                 }
                             } else {
                                 days.forEach { (day, stat) ->
+                                    val dayTitle = if (day == today) {
+                                        stringResource(R.string.payment_red_packet_stats_today, day)
+                                    } else {
+                                        day
+                                    }
                                     item(key = "stats_day_$day") {
                                         BaseWidget(
                                             iconPlaceholder = false,
-                                            title = if (day == today) {
-                                                stringResource(R.string.payment_red_packet_stats_today, day)
-                                            } else {
-                                                day
-                                            },
+                                            title = dayTitle,
                                             description = stringResource(
                                                 R.string.payment_red_packet_stats_summary,
                                                 stat.count,
                                                 stat.amountCents / 100.0,
                                             ),
+                                            onClick = {
+                                                showGroupRankingDialog(
+                                                    context,
+                                                    context.getString(
+                                                        R.string.payment_red_packet_stats_rank_title,
+                                                        dayTitle,
+                                                    ),
+                                                    stats.dailyGroups[day] ?: emptyMap(),
+                                                )
+                                            },
                                         )
                                     }
                                 }
@@ -600,6 +653,98 @@ object RedPacketSettings {
                         onClick = { confirmClear = true },
                         enabled = stats.count > 0,
                     ) { Text(stringResource(R.string.payment_red_packet_stats_clear)) }
+                },
+                dismissButton = {
+                    TextButton(onDismiss) { Text(stringResource(R.string.dialog_close)) }
+                },
+            )
+        }
+    }
+
+    /**
+     * 群排行: 只统计当前还在的群 (已退群/被删的群不参与), 可按金额正序或倒序。
+     */
+    private fun showGroupRankingDialog(
+        context: Context,
+        title: String,
+        groupStats: Map<String, RedPacketSettings.GroupStat>,
+    ) {
+        showComposeDialog(context) {
+            var groupNames by remember { mutableStateOf<Map<String, String>?>(null) }
+            var descending by remember { mutableStateOf(true) }
+
+            LaunchedEffect(Unit) {
+                groupNames = withContext(Dispatchers.IO) {
+                    if (!WeDatabaseApi.isReady) return@withContext emptyMap<String, String>()
+                    // 只保留自己还在的群; 已退群/被移出的群不参与排行。
+                    runCatching {
+                        WeDatabaseApi.getGroupsContainingMember(WeApi.selfWxId)
+                            .associate { it.wxId to it.displayName }
+                    }.getOrDefault(emptyMap())
+                }
+            }
+
+            val rows = remember(groupNames, groupStats, descending) {
+                val names = groupNames ?: emptyMap()
+                val ranked = groupStats.entries
+                    .mapNotNull { (wxId, stat) -> names[wxId]?.let { Triple(wxId, it, stat) } }
+                if (descending) {
+                    ranked.sortedByDescending { it.third.amountCents }
+                } else {
+                    ranked.sortedBy { it.third.amountCents }
+                }
+            }
+
+            AlertDialogContent(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(),
+                title = { Text(title) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
+                            item(key = "rank_order") {
+                                BaseWidget(
+                                    iconPlaceholder = false,
+                                    title = stringResource(R.string.payment_red_packet_stats_order),
+                                    description = stringResource(
+                                        if (descending) R.string.payment_red_packet_stats_order_desc
+                                        else R.string.payment_red_packet_stats_order_asc
+                                    ),
+                                    onClick = { descending = !descending },
+                                )
+                            }
+                            if (rows.isEmpty()) {
+                                item(key = "rank_empty") {
+                                    BaseWidget(
+                                        iconPlaceholder = false,
+                                        title = stringResource(
+                                            if (groupNames == null) R.string.payment_red_packet_stats_loading
+                                            else R.string.payment_red_packet_stats_rank_empty
+                                        ),
+                                    )
+                                }
+                            } else {
+                                rows.forEachIndexed { index, row ->
+                                    item(key = "rank_${row.first}") {
+                                        BaseWidget(
+                                            iconPlaceholder = false,
+                                            title = "${index + 1}. ${row.second}",
+                                            description = stringResource(
+                                                R.string.payment_red_packet_stats_summary,
+                                                row.third.count,
+                                                row.third.amountCents / 100.0,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
                 dismissButton = {
                     TextButton(onDismiss) { Text(stringResource(R.string.dialog_close)) }

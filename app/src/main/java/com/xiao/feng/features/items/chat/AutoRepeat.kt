@@ -4,20 +4,29 @@ import android.content.ContentValues
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.xiao.feng.R
 import com.xiao.feng.data.KvStore.prefOption
 import com.xiao.feng.features.api.core.WeDatabaseApi
@@ -37,6 +46,7 @@ import com.xiao.feng.ui.content.m3.SwitchWidget
 import com.xiao.feng.ui.utils.ListItem
 import com.xiao.feng.ui.utils.showComposeDialog
 import com.xiao.feng.utils.WeLogger
+import com.xiao.feng.utils.serialization.DefaultJson
 import com.xiao.feng.utils.serialization.XmlUtils
 import com.xiao.feng.utils.strings.isGroupChatWxId
 import com.xiao.feng.utils.strings.stripWxId
@@ -48,6 +58,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
 private const val AUTO_REPEAT_DEFAULT_THRESHOLD = 2
@@ -89,6 +100,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_INTERVAL_MINUTES = "auto_repeat_interval_minutes"
     private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
     private const val KEY_EXCLUDE_EXACT = "auto_repeat_exclude_exact"
+    private const val KEY_EXCLUDE_ENTRIES = "auto_repeat_exclude_entries"
     private const val KEY_DEDUP_HOURS = "auto_repeat_dedup_hours"
     private const val KEY_DELAY_SECONDS = "auto_repeat_delay_seconds"
 
@@ -122,11 +134,34 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         AUTO_REPEAT_DEFAULT_INTERVAL_MINUTES,
     )
 
-    /** 命中这些词的消息不复读; 逗号、空格或顿号分隔。 */
-    var excludeKeywords: String by prefOption(KEY_EXCLUDE_KEYWORDS, "")
+    /** 旧版不复读关键词 (逗号/空格分隔) 与全局匹配模式; 仅用于迁移成逐条配置。 */
+    private var legacyExcludeKeywords: String by prefOption(KEY_EXCLUDE_KEYWORDS, "")
+    private var legacyExcludeExact: Boolean by prefOption(KEY_EXCLUDE_EXACT, false)
 
-    /** true 时整条消息与关键词完全一致才算命中, 否则包含即命中。 */
-    var excludeExactMatch: Boolean by prefOption(KEY_EXCLUDE_EXACT, false)
+    private var excludeEntriesRaw: String by prefOption(KEY_EXCLUDE_ENTRIES, "")
+
+    /** 一条「不复读关键词」及其匹配模式。 */
+    @Serializable
+    data class ExcludeKeyword(val text: String, val exact: Boolean = false)
+
+    /** 不复读关键词; 每条可以单独选「完全匹配」或「不完全匹配(包含)」。 */
+    var excludeKeywordEntries: List<ExcludeKeyword>
+        get() {
+            val raw = excludeEntriesRaw
+            if (raw.isNotBlank()) {
+                return runCatching { DefaultJson.decodeFromString<List<ExcludeKeyword>>(raw) }
+                    .getOrDefault(emptyList())
+            }
+            // 旧版只有一个全局开关, 迁移时把它的模式套用到每一条上。
+            return legacyExcludeKeywords.split(',', '，', '、', ' ', '\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .map { ExcludeKeyword(it, legacyExcludeExact) }
+        }
+        set(value) {
+            excludeEntriesRaw = DefaultJson.encodeToString(value)
+        }
 
     /** 同一会话里同一句话在该时间内不再复读; 0 表示不限制。 */
     var dedupWindowHours: Int by prefOption(KEY_DEDUP_HOURS, AUTO_REPEAT_DEFAULT_DEDUP_HOURS)
@@ -204,8 +239,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             SEND_DELAY_MILLIS,
             repeatDelaySeconds.coerceIn(AUTO_REPEAT_MIN_DELAY_SECONDS, AUTO_REPEAT_MAX_DELAY_SECONDS) * 1000L,
         )
-        val excludeWords = excludeKeywordList()
-        val excludeExact = excludeExactMatch
+        val excludeEntries = excludeKeywordEntries
         val dedupWindowMillis = dedupWindowHours
             .coerceIn(AUTO_REPEAT_MIN_DEDUP_HOURS, AUTO_REPEAT_MAX_DEDUP_HOURS) * 3_600_000L
         val now = System.currentTimeMillis()
@@ -242,7 +276,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             }
 
             // 命中「不复读关键词」: 按普通消息重置连续计数, 但绝不发出复读。
-            if (isExcluded(token, excludeWords, excludeExact)) return@synchronized false
+            if (isExcluded(token, excludeEntries)) return@synchronized false
 
             if (state.count >= state.targetCount && now - state.lastSentAt >= cooldownMillis) {
                 state.count = 0
@@ -294,15 +328,8 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         mutedGroups = if (enabled) mutedGroups - groupId else mutedGroups + groupId
     }
 
-    private fun excludeKeywordList(): List<String> =
-        excludeKeywords.split(',', '，', '、', ' ', '\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-
-    private fun isExcluded(token: String, words: List<String>, exact: Boolean): Boolean {
-        if (words.isEmpty()) return false
-        return if (exact) token in words else words.any { it in token }
-    }
+    private fun isExcluded(token: String, entries: List<ExcludeKeyword>): Boolean =
+        entries.any { entry -> if (entry.exact) token == entry.text else entry.text in token }
 
     private fun pickTargetCount(min: Int, max: Int): Int =
         if (min >= max) min else Random.nextInt(min, max + 1)
@@ -356,8 +383,7 @@ fun showAutoRepeatDialog(context: Context) {
                 )
             )
         }
-        var excludeKeywordsInput by remember { mutableStateOf(AutoRepeat.excludeKeywords) }
-        var excludeExact by remember { mutableStateOf(AutoRepeat.excludeExactMatch) }
+        var excludeEntries by remember { mutableStateOf(AutoRepeat.excludeKeywordEntries) }
         var dedupHours by remember {
             mutableIntStateOf(
                 AutoRepeat.dedupWindowHours.coerceIn(
@@ -495,55 +521,30 @@ fun showAutoRepeatDialog(context: Context) {
                     ListItem(
                         modifier = Modifier.clickable {
                             showComposeDialog(context) {
-                                var draft by remember { mutableStateOf(excludeKeywordsInput) }
-                                AlertDialogContent(
-                                    title = { Text(stringResource(R.string.auto_repeat_exclude_title)) },
-                                    text = {
-                                        OutlinedTextField(
-                                            value = draft,
-                                            onValueChange = { draft = it },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            supportingText = {
-                                                Text(stringResource(R.string.auto_repeat_exclude_description))
-                                            },
-                                        )
+                                ExcludeKeywordDialog(
+                                    entries = excludeEntries,
+                                    onChange = { updated ->
+                                        excludeEntries = updated
+                                        AutoRepeat.excludeKeywordEntries = updated
                                     },
-                                    confirmButton = {
-                                        Button(onClick = {
-                                            excludeKeywordsInput = draft
-                                            AutoRepeat.excludeKeywords = draft
-                                            onDismiss()
-                                        }) { Text(stringResource(R.string.dialog_confirm)) }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = onDismiss) {
-                                            Text(stringResource(R.string.dialog_cancel))
-                                        }
-                                    },
+                                    onDismiss = this.onDismiss,
                                 )
                             }
                         },
                         content = { Text(stringResource(R.string.auto_repeat_exclude_title)) },
                         supportingContent = {
                             Text(
-                                excludeKeywordsInput.ifBlank {
+                                if (excludeEntries.isEmpty()) {
                                     stringResource(R.string.auto_repeat_exclude_empty)
+                                } else {
+                                    stringResource(
+                                        R.string.auto_repeat_exclude_count,
+                                        excludeEntries.size,
+                                    )
                                 }
                             )
                         },
                     )
-
-                    BaseItemContainer {
-                        SwitchWidget(
-                            title = stringResource(R.string.auto_repeat_exclude_exact_title),
-                            description = stringResource(R.string.auto_repeat_exclude_exact_description),
-                            checked = excludeExact,
-                            onCheckedChange = { checked ->
-                                excludeExact = checked
-                                AutoRepeat.excludeExactMatch = checked
-                            },
-                        )
-                    }
 
                     BaseItemContainer {
                         IntNumberPickerWidget(
@@ -631,4 +632,86 @@ fun showAutoRepeatGroupDialog(context: Context, talker: String) {
             },
         )
     }
+}
+
+/** 「不复读关键词」管理: 每条可以单独在「包含」和「完全匹配」之间切换。 */
+@Composable
+private fun ExcludeKeywordDialog(
+    entries: List<AutoRepeat.ExcludeKeyword>,
+    onChange: (List<AutoRepeat.ExcludeKeyword>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+
+    fun addDraft() {
+        val text = draft.trim()
+        if (text.isEmpty()) return
+        if (entries.any { it.text == text }) {
+            draft = ""
+            return
+        }
+        onChange(entries + AutoRepeat.ExcludeKeyword(text, exact = false))
+        draft = ""
+    }
+
+    AlertDialogContent(
+        title = { Text(stringResource(R.string.auto_repeat_exclude_title)) },
+        text = {
+            DefaultColumn {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(stringResource(R.string.auto_repeat_exclude_hint)) },
+                        singleLine = true,
+                    )
+                    TextButton(onClick = { addDraft() }) {
+                        Text(stringResource(R.string.auto_repeat_exclude_add))
+                    }
+                }
+                if (entries.isEmpty()) {
+                    Text(stringResource(R.string.auto_repeat_exclude_empty))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(entries, key = { it.text }) { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(entry.text, modifier = Modifier.weight(1f))
+                                FilterChip(
+                                    selected = entry.exact,
+                                    onClick = {
+                                        onChange(
+                                            entries.map {
+                                                if (it.text == entry.text) it.copy(exact = !it.exact) else it
+                                            }
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                if (entry.exact) R.string.auto_repeat_exclude_mode_exact
+                                                else R.string.auto_repeat_exclude_mode_contains
+                                            )
+                                        )
+                                    },
+                                )
+                                TextButton(onClick = { onChange(entries.filterNot { it.text == entry.text }) }) {
+                                    Text(stringResource(R.string.auto_repeat_exclude_delete))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_close)) }
+        },
+    )
 }

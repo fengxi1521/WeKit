@@ -68,6 +68,8 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_KNOWN_GROUPS_BASELINE = "at_reply_known_groups_baseline_done"
     private const val KEY_QUOTE_SOURCE = "at_reply_quote_source"
     private const val KEY_QUOTE_PROBABILITY = "at_reply_quote_probability"
+    private const val KEY_WINDOW_SECONDS = "at_reply_window_seconds"
+    private const val KEY_WINDOW_MAX_REPLIES = "at_reply_window_max_replies"
 
     private const val TEXT_MESSAGE_TYPE = 1
     private const val QUOTE_MESSAGE_TYPE = 49
@@ -97,6 +99,30 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** @ 回复引用对方消息的概率 (0-100); 其余情况直接发送。 */
     var quoteProbability: Int by prefOption(KEY_QUOTE_PROBABILITY, 100)
+
+    /** 频率限制窗口(秒); 0 表示不限制。窗口内同一群最多回复 [windowMaxReplies] 次 @。 */
+    var windowSeconds: Int by prefOption(KEY_WINDOW_SECONDS, 10)
+
+    /** 频率限制窗口内最多回复几次 @。 */
+    var windowMaxReplies: Int by prefOption(KEY_WINDOW_MAX_REPLIES, 1)
+
+    /** `会话 -> 窗口内已经用掉的回复时间戳`; 防止被连续 @ 时刷屏。 */
+    private val recentAtReplies = HashMap<String, ArrayDeque<Long>>()
+
+    /** 取用一次本群的 @ 回复额度; 超出窗口内上限时返回 false。 */
+    private fun consumeReplyQuota(talker: String): Boolean {
+        val windowMillis = windowSeconds.coerceIn(0, 600) * 1000L
+        if (windowMillis <= 0L) return true
+        val maxReplies = windowMaxReplies.coerceIn(1, 20)
+        val now = System.currentTimeMillis()
+        synchronized(recentAtReplies) {
+            val times = recentAtReplies.getOrPut(talker) { ArrayDeque() }
+            while (times.isNotEmpty() && now - times.first() >= windowMillis) times.removeFirst()
+            if (times.size >= maxReplies) return false
+            times.addLast(now)
+            return true
+        }
+    }
 
     /** 该群是否在抢到红包后的有效时间内。 */
     private fun grabbedRecently(talker: String): Boolean {
@@ -183,6 +209,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         scope.cancel()
         scope = newScope()
         synchronized(dedupKeys) { dedupKeys.clear() }
+        synchronized(recentAtReplies) { recentAtReplies.clear() }
     }
 
     override fun onInsert(table: String, values: ContentValues) {
@@ -299,6 +326,14 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val createTime = values.getAsLong("createTime") ?: 0L
         val key = "$talker|$msgId|$createTime|$text"
         if (!markDedup(key)) return
+        // 短时间内被连续 @ 时只回设定的次数, 避免刷屏。
+        if (trigger == ReplyTrigger.AT && !consumeReplyQuota(talker)) {
+            WeLogger.i(
+                TAG,
+                "at reply throttled talker=$talker window=${windowSeconds}s max=$windowMaxReplies",
+            )
+            return
+        }
 
         val delaySeconds = when (trigger) {
             ReplyTrigger.AT -> replyDelaySeconds

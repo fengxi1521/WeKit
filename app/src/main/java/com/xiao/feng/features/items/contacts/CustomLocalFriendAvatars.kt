@@ -268,7 +268,7 @@ object CustomLocalFriendAvatars : ClickableFeature(), IContactInfoProvider, IRes
                     target.method, thisObject, args.copyOf().also { it[0] = null }, scopeEnabled,
                 )
                 imageView.addOnAttachStateChangeListener(avatarAttachListener)
-                if (scopeEnabled && applyCustomAvatar(imageView, wxId, roundAvatarRadiusFactor)) {
+                if (scopeEnabled && applyCustomAvatar(imageView, wxId, defaultCustomAvatarRadiusFactor)) {
                     result = null
                 }
             }
@@ -389,10 +389,12 @@ object CustomLocalFriendAvatars : ClickableFeature(), IContactInfoProvider, IRes
         }
     }
 
-    private var roundAvatarRadiusFactor by prefOption("custom_avatar_round_radius", 0.5f)
+    /** 「圆角头像」没开启时自定义头像用的弧度, 与宿主圆角头像的默认观感一致。 */
+    private val defaultCustomAvatarRadiusFactor = 0.5f
 
     private fun effectiveRadiusFactor(loaderRadiusFactor: Float): Float {
-        return if (RoundAvatars.isEnabled) roundAvatarRadiusFactor else loaderRadiusFactor
+        // 「圆角头像」开启时, 自定义头像 (含归拢) 沿用那里设置的自定义弧度。
+        return RoundAvatars.configuredRadiusFactor() ?: loaderRadiusFactor
     }
 
     // Used by NotificationsEvolved's own avatar cache, so enabling/disabling this

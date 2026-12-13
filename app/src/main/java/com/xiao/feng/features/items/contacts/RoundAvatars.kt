@@ -40,6 +40,9 @@ object RoundAvatars : ClickableFeature(), IResolveDex {
     private val radiusFactor: Float
         get() = KvStore.getFloatOrDef(KEY_ROUND_AVATAR, 0.5f).coerceIn(0.1f, 0.5f)
 
+    /** 用户在这里设置的自定义弧度; 功能未开启时返回 null (调用方继续用宿主给的弧度)。 */
+    fun configuredRadiusFactor(): Float? = if (isEnabled) radiusFactor else null
+
     override fun onEnable() {
         CustomLocalFriendAvatars.methodConversationAvatar.hookBefore {
             setFloatArg(2, radiusFactor)
