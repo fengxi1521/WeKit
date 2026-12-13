@@ -57,6 +57,12 @@ object AutoCommentAi {
     private const val HTTP_READ_TIMEOUT_MS = 10_000
     private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
+    /**
+     * 朋友圈图片 CDN (mmsns.*.wechat.com / mmsns.qpic.cn) 按 Referer 白名单过滤: 不带 Referer
+     * 或 Referer 不匹配时一律回 HTTP 400, 只有宿主自己用的 servicewechat.com 能取到图。
+     */
+    private const val CDN_REFERER = "https://servicewechat.com/"
+
     /** Last resort: let the host download the picture the way tapping it would. */
     private const val HOST_FETCH_TIMEOUT_MS = 15_000L
 
@@ -408,6 +414,7 @@ object AutoCommentAi {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
             connection.setRequestProperty("Accept", "image/*,*/*;q=0.8")
+            connection.setRequestProperty("Referer", CDN_REFERER)
             if (connection.responseCode !in 200..299) {
                 throw IOException("HTTP ${connection.responseCode}")
             }
@@ -450,7 +457,7 @@ object AutoCommentAi {
                 "Host: $host\r\n" +
                 "User-Agent: Mozilla/5.0 (Linux; Android 14)\r\n" +
                 "Accept: image/*,*/*;q=0.8\r\n" +
-                "Referer: https://user.qzone.qq.com/\r\n" +
+                "Referer: $CDN_REFERER\r\n" +
                 "Connection: close\r\n\r\n"
             socket.getOutputStream().apply {
                 write(request.toByteArray())
