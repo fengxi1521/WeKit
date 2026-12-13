@@ -55,6 +55,7 @@ import com.xiao.feng.R
 import com.xiao.feng.featurepoints.abc.IResolveDex
 import com.xiao.feng.featurepoints.dsl.dexMethod
 import com.xiao.feng.features.api.core.WeConversationApi
+import com.xiao.feng.features.api.core.WeContactLabelApi
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.WeDatabaseListenerApi
 import com.xiao.feng.features.api.ui.WeStartActivityApi
@@ -69,6 +70,7 @@ import com.xiao.feng.ui.content.ContactsSelector
 import com.xiao.feng.ui.content.DefaultColumn
 import com.xiao.feng.ui.content.TextButton
 import com.xiao.feng.ui.utils.EditIcon
+import com.xiao.feng.ui.utils.FolderAddIcon
 import com.xiao.feng.ui.utils.showComposeDialog
 import com.xiao.feng.utils.HookParam
 import com.xiao.feng.utils.HostInfo
@@ -109,8 +111,10 @@ object ConversationAggregation : ClickableFeature(),
     private const val TAG = "AggregateChats"
     const val FOLDER_PREFIX = "xfeng_folder_"
     private const val FOLDER_CONFIG_MENU_ID = 0x0721C0DE
+    private const val FOLDER_CREATE_MENU_ID = 0x0721C0DF
     private const val REMOVE_FROM_FOLDER_MENU_ID = 777020
     private const val PIN_CHILD_FOLDER_MENU_ID = 777021
+    private const val MOVE_TO_FOLDER_MENU_ID = 777022
 
     // Order pushes our item to the end of the container's context menu (its own items use 0).
     private const val REMOVE_FROM_FOLDER_MENU_ORDER = 1000
@@ -806,6 +810,7 @@ object ConversationAggregation : ClickableFeature(),
             val createListener = args[3] as? View.OnCreateContextMenuListener ?: return@hookBefore
             val originalSelect = args[4] ?: return@hookBefore
             val position = args[1] as? Int ?: return@hookBefore
+            val anchor = args[0] as? View ?: return@hookBefore
 
             val talker = runCatching { extractFolderTalker(createListener, position) }
                 .onFailure { WeLogger.w(TAG, "failed to resolve long-pressed conversation", it) }
@@ -834,6 +839,12 @@ object ConversationAggregation : ClickableFeature(),
                     }
                     menu.add(
                         0,
+                        MOVE_TO_FOLDER_MENU_ID,
+                        REMOVE_FROM_FOLDER_MENU_ORDER,
+                        localizedChatString(R.string.chat_aggregation_move_to_folder),
+                    )
+                    menu.add(
+                        0,
                         REMOVE_FROM_FOLDER_MENU_ID,
                         REMOVE_FROM_FOLDER_MENU_ORDER,
                         localizedChatString(R.string.chat_aggregation_remove_from_folder),
@@ -851,6 +862,11 @@ object ConversationAggregation : ClickableFeature(),
                     if (menuItem?.itemId == PIN_CHILD_FOLDER_MENU_ID) {
                         runCatching { toggleChildFolderPin(talker) }
                             .onFailure { WeLogger.e(TAG, "failed to pin child folder", it) }
+                        return@newProxyInstance null
+                    }
+                    if (menuItem?.itemId == MOVE_TO_FOLDER_MENU_ID) {
+                        runCatching { showMoveMemberToFolder(anchor.context, folderId, talker) }
+                            .onFailure { WeLogger.e(TAG, "failed to move member to another folder", it) }
                         return@newProxyInstance null
                     }
                     if (menuItem?.itemId == REMOVE_FROM_FOLDER_MENU_ID) {
@@ -982,6 +998,97 @@ object ConversationAggregation : ClickableFeature(),
         }
     }
 
+    /**
+     * 归拢里的长按快捷操作: 把这个成员(会话或子归拢)直接移动到另一个手动归拢,
+     * 一步完成「加入目标归拢 + 从当前归拢移出」。
+     */
+    private fun showMoveMemberToFolder(context: Context, fromFolderId: String, talker: String) {
+        val targets = aggregationFolders().filter { it.id != fromFolderId && !it.isAuto }
+        if (targets.isEmpty()) {
+            showToast(localizedChatString(R.string.chat_aggregation_move_no_target))
+            return
+        }
+        showComposeDialog(context) {
+            var saving by remember { mutableStateOf(false) }
+            var failed by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            androidx.compose.runtime.SideEffect { dialog.setCancelable(!saving) }
+            AlertDialogContent(
+                modifier = Modifier.fillMaxWidth(),
+                title = { Text(stringResource(R.string.chat_aggregation_move_to_folder)) },
+                text = {
+                    Column {
+                        if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (failed) {
+                            Text(
+                                stringResource(R.string.logs_save_failed),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 420.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(targets, key = { it.id }) { target ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !saving) {
+                                            saving = true
+                                            failed = false
+                                            scope.launch {
+                                                try {
+                                                    if (!moveMember(fromFolderId, target.id, talker)) {
+                                                        failed = true
+                                                    } else {
+                                                        showToast(
+                                                            localizedChatString(
+                                                                R.string.chat_aggregation_moved_to_folder,
+                                                                target.name,
+                                                            )
+                                                        )
+                                                        onDismiss()
+                                                    }
+                                                } catch (error: Exception) {
+                                                    if (error is kotlinx.coroutines.CancellationException) throw error
+                                                    WeLogger.e(TAG, "Failed to move member to folder", error)
+                                                    failed = true
+                                                } finally {
+                                                    saving = false
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Text(target.name)
+                                }
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onDismiss, enabled = !saving) { Text(stringResource(R.string.dialog_cancel)) }
+                }
+            )
+        }
+    }
+
+    private suspend fun moveMember(fromFolderId: String, toFolderId: String, talker: String): Boolean {
+        val from = folderById(fromFolderId) ?: return false
+        val to = folderById(toFolderId) ?: return false
+        if (from.type != FolderType.MANUAL || to.type != FolderType.MANUAL) return false
+        if (from.id == to.id) return false
+        try {
+            val dao = XiaoFengDatabase.instance.conversationCollectionDao()
+            dao.appendFolderMember(toFolderId, talker)
+            dao.removeFolderMember(fromFolderId, talker)
+        } finally {
+            invalidateFolders()
+        }
+        syncFoldersToDatabase()
+        return true
+    }
+
     // Resolves the long-pressed conversation's username from the menu-create listener WeChat passes
     // into MMPopupMenu.showMenu. Chain: createListener -> its OnItemLongClickListener -> the
     // container fragment -> its list adapter -> adapter.getItem(position) (an rconversation row) ->
@@ -1084,6 +1191,26 @@ object ConversationAggregation : ClickableFeature(),
             localizedChatString(R.string.chat_aggregation_configure),
             EditIcon,
             listener,
+        )
+
+        // 归拢里的右上角加号: 直接新建一个归拢, 手动归拢时顺手把它挂到当前归拢里面。
+        fragment.removeOptionMenu(FOLDER_CREATE_MENU_ID)
+        val createFolderListener = MenuItem.OnMenuItemClickListener {
+            showCreateFolderDialog(
+                context = activity,
+                parentFolderId = folder.id,
+                onFolderCreated = {
+                    syncFoldersToDatabase()
+                    configureFolderActivity(activity)
+                }
+            )
+            true
+        }
+        fragment.addIconOptionMenu(
+            FOLDER_CREATE_MENU_ID,
+            localizedChatString(R.string.chat_aggregation_create),
+            FolderAddIcon,
+            createFolderListener,
         )
     }
 
@@ -1868,7 +1995,11 @@ object ConversationAggregation : ClickableFeature(),
         }
     }
 
-    private fun showCreateFolderDialog(context: Context, onFolderCreated: () -> Unit) {
+    private fun showCreateFolderDialog(
+        context: Context,
+        parentFolderId: String? = null,
+        onFolderCreated: () -> Unit
+    ) {
         showComposeDialog(context) {
             FolderEditorDialog(
                 title = stringResource(R.string.chat_aggregation_create_folder),
@@ -1878,11 +2009,19 @@ object ConversationAggregation : ClickableFeature(),
                 onSave = { folder, label ->
                     FolderLabelSync.setLabel(folder.id, label)
                     upsertFolder(folder)
+                    parentFolderId?.let { attachChildFolder(it, folder.id) }
                     onFolderCreated()
                     onDismiss()
                 }
             )
         }
+    }
+
+    /** 在归拢里新建归拢时, 把它挂到当前归拢(手动模式)的成员列表里。 */
+    private suspend fun attachChildFolder(parentFolderId: String, childFolderId: String) {
+        val parent = folderById(parentFolderId) ?: return
+        if (parent.type != FolderType.MANUAL || childFolderId in parent.members) return
+        upsertFolder(parent.copy(members = (parent.members + childFolderId).distinct().sorted()))
     }
 
     private fun showEditFolderDialog(
@@ -2064,6 +2203,34 @@ object ConversationAggregation : ClickableFeature(),
                             supportingText = { Text(stringResource(R.string.chat_aggregation_label_hint)) },
                             singleLine = true
                         )
+                        // 已有微信标签可以直接选, 不用手打名字。
+                        val existingLabels = remember {
+                            if (WeDatabaseApi.isReady) {
+                                WeContactLabelApi.getAllLabels().map { it.labelName }
+                            } else {
+                                emptyList()
+                            }
+                        }
+                        if (existingLabels.isNotEmpty()) {
+                            val labelPickerContext = LocalContext.current
+                            TextButton(
+                                enabled = !saving,
+                                onClick = {
+                                    showComposeDialog(labelPickerContext) {
+                                        LabelPickerDialog(
+                                            labels = existingLabels,
+                                            onDismiss = this.onDismiss,
+                                            onSelect = {
+                                                labelName = it
+                                                this.onDismiss()
+                                            },
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.chat_aggregation_label_pick))
+                            }
+                        }
                     }
 
                     var typeExpanded by remember { mutableStateOf(false) }
@@ -2441,6 +2608,47 @@ object ConversationAggregation : ClickableFeature(),
             },
             confirmButton = {
                 Button(onClick = { onConfirm(selected) }) { Text(stringResource(R.string.dialog_confirm)) }
+            }
+        )
+    }
+
+    /** 从微信已有的联系人标签里挑一个, 也可以选「不使用标签」。 */
+    @Composable
+    private fun LabelPickerDialog(
+        labels: List<String>,
+        onDismiss: () -> Unit,
+        onSelect: (String) -> Unit
+    ) {
+        AlertDialogContent(
+            modifier = Modifier.fillMaxWidth(),
+            title = { Text(stringResource(R.string.chat_aggregation_label_pick)) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.chat_aggregation_label_none),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect("") }
+                                .padding(vertical = 8.dp)
+                        )
+                    }
+                    items(labels, key = { it }) { label ->
+                        Text(
+                            text = label,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(label) }
+                                .padding(vertical = 8.dp)
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onDismiss) { Text(stringResource(R.string.dialog_cancel)) }
             }
         )
     }

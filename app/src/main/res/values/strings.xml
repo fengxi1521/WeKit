@@ -2726,6 +2726,11 @@
     <string name="chat_aggregation_unpin_child_folder">Unpin in this folder</string>
     <string name="chat_aggregation_child_folder_pinned">Pinned to the top of this folder</string>
     <string name="chat_aggregation_child_folder_unpinned">Unpinned</string>
+    <string name="chat_aggregation_move_to_folder">Move to folder</string>
+    <string name="chat_aggregation_move_no_target">No other folder to move into</string>
+    <string name="chat_aggregation_moved_to_folder">Moved to “%1$s”</string>
+    <string name="chat_aggregation_label_pick">Choose an existing label</string>
+    <string name="chat_aggregation_label_none">No label</string>
     <string name="feature_auto_add_joined_group_folder_name">Auto-add new groups to folder</string>
     <string name="feature_auto_add_joined_group_folder_description">When you join a new group chat, automatically add it to the selected conversation folder. Enable Conversation folders and create a manual folder first.</string>
     <string name="chat_auto_add_joined_group_folder_pick">Target folder</string>

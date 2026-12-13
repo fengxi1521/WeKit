@@ -2700,6 +2700,11 @@
     <string name="chat_aggregation_unpin_child_folder">取消本归拢内置顶</string>
     <string name="chat_aggregation_child_folder_pinned">已置顶到本归拢顶部</string>
     <string name="chat_aggregation_child_folder_unpinned">已取消置顶</string>
+    <string name="chat_aggregation_move_to_folder">移动到归拢</string>
+    <string name="chat_aggregation_move_no_target">没有其它可移动到的归拢</string>
+    <string name="chat_aggregation_moved_to_folder">已移动到「%1$s」</string>
+    <string name="chat_aggregation_label_pick">选择已有标签</string>
+    <string name="chat_aggregation_label_none">不使用标签</string>
     <string name="feature_auto_add_joined_group_folder_name">新进群自动归拢</string>
     <string name="feature_auto_add_joined_group_folder_description">加入新群聊后，自动将该群添加到选择的归拢文件夹。需先启用“对话归拢”并创建手动文件夹。</string>
     <string name="chat_auto_add_joined_group_folder_pick">归拢文件夹</string>
