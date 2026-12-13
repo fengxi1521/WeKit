@@ -143,8 +143,9 @@ fun BaseContactSelector(
     title: String,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    filteredContacts: List<IWeContact>,
-    allContacts: List<IWeContact> = filteredContacts,
+    // 传原始会话列表即可: 搜索过滤、分类筛选和排序都在这里按当前选中的分类懒做,
+    // 避免一打开对话框就对几万条会话全量排序。
+    contacts: List<IWeContact>,
     confirmButtonText: String,
     confirmButtonEnabled: Boolean,
     onDismiss: () -> Unit,
@@ -213,75 +214,57 @@ fun BaseContactSelector(
     var groupWxIds by remember { mutableStateOf(emptySet<String>()) }
     var officialAccountWxIds by remember { mutableStateOf(emptySet<String>()) }
     var allLabels by remember { mutableStateOf(emptyList<WeContactLabelApi.ContactLabel>()) }
+    // 标签成员、归拢/分组选项都按需加载: 打开时只取标签名, 用户真正选中之后才去查对应数据。
     var labelContactsMap by remember { mutableStateOf(emptyMap<String, Set<String>>()) }
+    var isLoadingLabelMembers by remember { mutableStateOf(false) }
     var aggregationOptions by remember { mutableStateOf(emptyList<ContactFilterOption>()) }
     var groupingOptions by remember { mutableStateOf(emptyList<ContactFilterOption>()) }
-    var isFiltersLoaded by remember { mutableStateOf(false) }
+    var isAggregationLoaded by remember { mutableStateOf(false) }
+    var isGroupingLoaded by remember { mutableStateOf(false) }
+    // 类型集合 (好友/群聊/公众号) 只查一次, 用来给每条会话归类并算 chip 计数。
+    var isTypeSetsLoaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             // 先在 IO 线程把分组字母算好, 主线程之后每次按键都只命中缓存。
             // (之后新增的联系人会在 initialOf 里按需补算, 结果一致。)
-            runCatching { allContacts.forEach { initialOf(it.displayName) } }
+            runCatching { contacts.forEach { initialOf(it.displayName) } }
+
+            if (!WeDatabaseApi.isReady) {
+                withContext(Dispatchers.Main) {
+                    showToast(
+                        context,
+                        currentLocalizedContext.value.getString(R.string.contact_filter_database_unavailable),
+                    )
+                    isTypeSetsLoaded = true
+                }
+                return@withContext
+            }
 
             try {
-                if (WeDatabaseApi.isReady) {
-                    val friends = WeDatabaseApi.getFriends().map { it.wxId }.toSet()
-                    val groups = WeDatabaseApi.getGroups().map { it.wxId }.toSet()
-                    val officialAccounts = WeDatabaseApi.getOfficialAccounts().map { it.wxId }.toSet()
-                    val labels = WeContactLabelApi.getAllLabels()
-                    val labelMap = labels.associate { label ->
-                        label.labelName to WeContactLabelApi.getContactsByLabelId(label.labelId).toSet()
-                    }
-                    val aggregation = if (ConversationAggregation.isEnabled) {
-                        ConversationAggregation.aggregationFolders().map { folder ->
-                            ContactFilterOption(
-                                id = folder.id,
-                                name = folder.name,
-                                wxIds = ConversationAggregation.folderMembers(folder.id).toSet(),
-                            )
-                        }
-                    } else {
-                        emptyList()
-                    }
-                    val grouping = if (ConversationGrouping.isEnabled) {
-                        ConversationGrouping.groupFilterOptions(currentLocalizedContext.value).map { group ->
-                            ContactFilterOption(group.id, group.name, group.members.toSet())
-                        }
-                    } else {
-                        emptyList()
-                    }
+                val friends = WeDatabaseApi.getFriends().map { it.wxId }.toSet()
+                val groups = WeDatabaseApi.getGroups().map { it.wxId }.toSet()
+                val officialAccounts = WeDatabaseApi.getOfficialAccounts().map { it.wxId }.toSet()
+                val labels = WeContactLabelApi.getAllLabels()
 
-                    withContext(Dispatchers.Main) {
-                        friendWxIds = friends
-                        groupWxIds = groups
-                        officialAccountWxIds = officialAccounts
-                        allLabels = labels
-                        labelContactsMap = labelMap
-                        aggregationOptions = aggregation
-                        groupingOptions = grouping
-                        isFiltersLoaded = true
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        val currentResources = currentLocalizedContext.value
-                        showToast(
-                            context,
-                            currentResources.getString(R.string.contact_filter_database_unavailable),
-                        )
-                        isFiltersLoaded = true
-                    }
+                withContext(Dispatchers.Main) {
+                    friendWxIds = friends
+                    groupWxIds = groups
+                    officialAccountWxIds = officialAccounts
+                    allLabels = labels
+                    isTypeSetsLoaded = true
                 }
             } catch (e: Exception) {
                 WeLogger.e("ContactSelectors", "Failed to load filters in coroutine", e)
                 withContext(Dispatchers.Main) {
-                    isFiltersLoaded = true
+                    isTypeSetsLoaded = true
                 }
             }
         }
     }
 
-    var selectedType by remember { mutableStateOf(FilterType.ALL) }
+    // null 表示跟随默认分类 (第一个可用分类, 好友优先), 用户点过 chip 之后才固定下来。
+    var selectedType by remember { mutableStateOf<FilterType?>(null) }
     var filterMode by remember {
         val persistedMode = ContactFilterMode.entries.firstOrNull {
             it.name == persistedContactFilterMode
@@ -299,6 +282,54 @@ fun BaseContactSelector(
     var selectedGroupingId by remember { mutableStateOf<String?>(null) }
 
     var filtersExpanded by remember { mutableStateOf(true) }
+
+    // 选中某个标签时才去查它的成员, 查到的结果缓存下来, 再次选中直接命中。
+    LaunchedEffect(filterMode, selectedLabelName) {
+        if (filterMode != ContactFilterMode.LABELS) return@LaunchedEffect
+        val labelName = selectedLabelName ?: return@LaunchedEffect
+        if (labelContactsMap.containsKey(labelName)) return@LaunchedEffect
+        val labelId = allLabels.firstOrNull { it.labelName == labelName }?.labelId ?: return@LaunchedEffect
+        if (!WeDatabaseApi.isReady) return@LaunchedEffect
+        isLoadingLabelMembers = true
+        val wxIds = withContext(Dispatchers.IO) {
+            runCatching { WeContactLabelApi.getContactsByLabelId(labelId).toSet() }
+                .onFailure { WeLogger.e("ContactSelectors", "Failed to load label members", it) }
+                .getOrDefault(emptySet())
+        }
+        labelContactsMap = labelContactsMap + (labelName to wxIds)
+        isLoadingLabelMembers = false
+    }
+
+    // 归拢/分组选项同样按需加载: 切到对应模式才去算。
+    LaunchedEffect(filterMode) {
+        when (filterMode) {
+            ContactFilterMode.LABELS -> Unit
+            ContactFilterMode.AGGREGATION -> {
+                if (isAggregationLoaded || !ConversationAggregation.isEnabled) return@LaunchedEffect
+                val options = withContext(Dispatchers.IO) {
+                    ConversationAggregation.aggregationFolders().map { folder ->
+                        ContactFilterOption(
+                            id = folder.id,
+                            name = folder.name,
+                            wxIds = ConversationAggregation.folderMembers(folder.id).toSet(),
+                        )
+                    }
+                }
+                aggregationOptions = options
+                isAggregationLoaded = true
+            }
+            ContactFilterMode.GROUPING -> {
+                if (isGroupingLoaded || !ConversationGrouping.isEnabled) return@LaunchedEffect
+                val options = withContext(Dispatchers.IO) {
+                    ConversationGrouping.groupFilterOptions(currentLocalizedContext.value).map { group ->
+                        ContactFilterOption(group.id, group.name, group.members.toSet())
+                    }
+                }
+                groupingOptions = options
+                isGroupingLoaded = true
+            }
+        }
+    }
 
     var sortMode by remember { mutableStateOf(SortMode.ALPHABETICAL) }
     var sortReversed by remember { mutableStateOf(false) }
@@ -337,12 +368,15 @@ fun BaseContactSelector(
         }
     }
 
-    val typeCounts = remember(filteredContacts, friendWxIds, groupWxIds, officialAccountWxIds) {
+    // 搜索只在原始列表上做一次字符串过滤, 排序留给真正要展示的那个分类。
+    val matchedContacts = remember(contacts, searchQuery) { filterContacts(contacts, searchQuery) }
+
+    val typeCounts = remember(matchedContacts, friendWxIds, groupWxIds, officialAccountWxIds) {
         var friends = 0
         var groups = 0
         var officialAccounts = 0
         var others = 0
-        for (contact in filteredContacts) {
+        for (contact in matchedContacts) {
             val isGroup = contact is WeGroup || contact.wxId.endsWith("@chatroom") || contact.wxId in groupWxIds
             val isOfficial = contact is WeOfficialAccount || contact.wxId.startsWith("gh_") || contact.wxId in officialAccountWxIds
             val isFriend = contact.wxId in friendWxIds || contact is WeContact && !isGroup && !isOfficial && contact.type and 1 != 0
@@ -354,7 +388,7 @@ fun BaseContactSelector(
             }
         }
         mapOf(
-            FilterType.ALL to filteredContacts.size,
+            FilterType.ALL to matchedContacts.size,
             FilterType.FRIENDS to friends,
             FilterType.GROUPS to groups,
             FilterType.OFFICIAL_ACCOUNTS to officialAccounts,
@@ -364,12 +398,12 @@ fun BaseContactSelector(
 
     // Row visibility is decided from the full contact list so that filter rows do not
     // disappear while a search query is active (the filters still apply, hiding them is confusing).
-    val allTypeCounts = remember(allContacts, friendWxIds, groupWxIds, officialAccountWxIds) {
+    val allTypeCounts = remember(contacts, friendWxIds, groupWxIds, officialAccountWxIds) {
         var friends = 0
         var groups = 0
         var officialAccounts = 0
         var others = 0
-        for (contact in allContacts) {
+        for (contact in contacts) {
             val isGroup = contact is WeGroup || contact.wxId.endsWith("@chatroom") || contact.wxId in groupWxIds
             val isOfficial = contact is WeOfficialAccount || contact.wxId.startsWith("gh_") || contact.wxId in officialAccountWxIds
             val isFriend = contact.wxId in friendWxIds || contact is WeContact && !isGroup && !isOfficial && contact.type and 1 != 0
@@ -381,7 +415,7 @@ fun BaseContactSelector(
             }
         }
         mapOf(
-            FilterType.ALL to allContacts.size,
+            FilterType.ALL to contacts.size,
             FilterType.FRIENDS to friends,
             FilterType.GROUPS to groups,
             FilterType.OFFICIAL_ACCOUNTS to officialAccounts,
@@ -389,33 +423,45 @@ fun BaseContactSelector(
         )
     }
 
+    // 好友排第一, 「全部」永远排最后: 打开对话框时不希望一上来就渲染几万条会话。
     val availableTypes = remember(allTypeCounts) {
-        FilterType.entries.filter { type ->
-            type == FilterType.ALL || allTypeCounts[type] ?: 0 > 0
-        }
+        listOf(
+            FilterType.FRIENDS,
+            FilterType.GROUPS,
+            FilterType.OFFICIAL_ACCOUNTS,
+            FilterType.OTHERS,
+            FilterType.ALL,
+        ).filter { type -> type == FilterType.ALL || allTypeCounts[type] ?: 0 > 0 }
     }
-    val showTypeFilterRow = remember(availableTypes, isFiltersLoaded) { isFiltersLoaded && availableTypes.size > 2 }
+    // 默认落在第一个可用分类上, 用户点过 chip 之后才固定。
+    val currentType = selectedType ?: availableTypes.firstOrNull() ?: FilterType.ALL
+    val showTypeFilterRow = remember(availableTypes, isTypeSetsLoaded) {
+        isTypeSetsLoaded && availableTypes.size > 2
+    }
 
 
-    val labelCounts = remember(filteredContacts, labelContactsMap) {
+    val labelCounts = remember(matchedContacts, labelContactsMap) {
         labelContactsMap.mapValues { (_, wxIds) ->
-            filteredContacts.count { it.wxId in wxIds }
+            matchedContacts.count { it.wxId in wxIds }
         }
     }
-    val availableLabels = remember(allContacts, allLabels, labelContactsMap) {
+    // 成员还没加载的标签先照常显示 (选中时才查), 已经查过且一条都没命中的直接隐藏;
+    // 正在选中的那个始终保留, 否则 chip 会自己消失。
+    val availableLabels = remember(contacts, allLabels, labelContactsMap, selectedLabelName) {
         allLabels.filter { label ->
-            val wxIds = labelContactsMap[label.labelName] ?: emptySet()
-            allContacts.any { it.wxId in wxIds }
+            if (label.labelName == selectedLabelName) return@filter true
+            val wxIds = labelContactsMap[label.labelName] ?: return@filter true
+            contacts.any { it.wxId in wxIds }
         }
     }
-    val availableAggregationOptions = remember(allContacts, aggregationOptions) {
-        aggregationOptions.filter { option -> allContacts.any { it.wxId in option.wxIds } }
+    val availableAggregationOptions = remember(contacts, aggregationOptions) {
+        aggregationOptions.filter { option -> contacts.any { it.wxId in option.wxIds } }
     }
-    val availableGroupingOptions = remember(allContacts, groupingOptions) {
-        groupingOptions.filter { option -> allContacts.any { it.wxId in option.wxIds } }
+    val availableGroupingOptions = remember(contacts, groupingOptions) {
+        groupingOptions.filter { option -> contacts.any { it.wxId in option.wxIds } }
     }
-    val availableFilterModes = remember(isFiltersLoaded) {
-        if (!isFiltersLoaded) emptyList()
+    val availableFilterModes = remember(isTypeSetsLoaded) {
+        if (!isTypeSetsLoaded) emptyList()
         else ContactFilterMode.entries.filter { mode ->
             mode == ContactFilterMode.LABELS || when (mode) {
                 ContactFilterMode.AGGREGATION -> ConversationAggregation.isEnabled
@@ -426,13 +472,13 @@ fun BaseContactSelector(
     }
     val showFilterModeRow = availableFilterModes.isNotEmpty()
 
-    val displayedContacts = remember(filteredContacts, selectedType, filterMode, selectedLabelName, selectedAggregationId, selectedGroupingId, friendWxIds, groupWxIds, officialAccountWxIds, labelContactsMap, aggregationOptions, groupingOptions) {
-        filteredContacts.filter { contact ->
+    val displayedContacts = remember(matchedContacts, currentType, filterMode, selectedLabelName, selectedAggregationId, selectedGroupingId, friendWxIds, groupWxIds, officialAccountWxIds, labelContactsMap, aggregationOptions, groupingOptions) {
+        matchedContacts.filter { contact ->
             val isGroup = contact is WeGroup || contact.wxId.endsWith("@chatroom") || contact.wxId in groupWxIds
             val isOfficial = contact is WeOfficialAccount || contact.wxId.startsWith("gh_") || contact.wxId in officialAccountWxIds
             val isFriend = contact.wxId in friendWxIds || contact is WeContact && !isGroup && !isOfficial && contact.type and 1 != 0
 
-            val matchesType = when (selectedType) {
+            val matchesType = when (currentType) {
                 FilterType.ALL -> true
                 FilterType.FRIENDS -> isFriend
                 FilterType.GROUPS -> isGroup
@@ -450,13 +496,30 @@ fun BaseContactSelector(
         }
     }
 
-    val groupedContacts = remember(displayedContacts, initialCache, selectionKey, sortMode, sortReversed, lastMessageTimes) {
+    // 排序放到后台线程: 选中「全部」时要排几万条会话, 主线程排会直接卡住对话框。
+    var sortedDisplayedContacts by remember { mutableStateOf<List<IWeContact>?>(null) }
+    var isSortingContacts by remember { mutableStateOf(false) }
+    LaunchedEffect(displayedContacts, sortMode) {
+        if (sortMode == SortMode.LAST_MESSAGE_TIME) {
+            sortedDisplayedContacts = displayedContacts
+            return@LaunchedEffect
+        }
+        // 小列表几十条排序几乎瞬完成, 不必为每一帧转圈; 只有「全部」这种量级才显示加载态。
+        isSortingContacts = displayedContacts.size >= 500
+        sortedDisplayedContacts = withContext(Dispatchers.Default) {
+            sortContactsByDisplayName(displayedContacts)
+        }
+        isSortingContacts = false
+    }
+
+    val groupedContacts = remember(sortedDisplayedContacts, initialCache, selectionKey, sortMode, sortReversed, lastMessageTimes) {
+        val ordered = sortedDisplayedContacts ?: emptyList()
         if (sortMode == SortMode.LAST_MESSAGE_TIME) {
             val times = lastMessageTimes ?: emptyMap()
             val sorted = if (sortReversed) {
-                displayedContacts.sortedBy { times[it.wxId] ?: Long.MIN_VALUE }
+                ordered.sortedBy { times[it.wxId] ?: Long.MIN_VALUE }
             } else {
-                displayedContacts.sortedByDescending { times[it.wxId] ?: Long.MIN_VALUE }
+                ordered.sortedByDescending { times[it.wxId] ?: Long.MIN_VALUE }
             }
             val (selected, rest) = sorted.partition { isSelected(it) }
             linkedMapOf<String, List<IWeContact>>().apply {
@@ -466,7 +529,7 @@ fun BaseContactSelector(
                 }
             }
         } else {
-            displayedContacts.groupBy { contact ->
+            ordered.groupBy { contact ->
                 if (isSelected(contact)) SELECTED_SECTION_KEY else initialOf(contact.displayName)
             }.toSortedMap { c1, c2 ->
                 when {
@@ -550,7 +613,7 @@ fun BaseContactSelector(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 items(availableTypes) { type ->
-                                    val isSelected = selectedType == type
+                                    val isSelected = currentType == type
                                     val count = typeCounts[type] ?: 0
                                     val displayName = stringResource(type.displayNameRes)
                                     FilterChip(
@@ -634,12 +697,16 @@ fun BaseContactSelector(
 
                                     items(availableLabels) { label ->
                                         val isSelected = selectedLabelName == label.labelName
-                                        val labelCount = labelCounts[label.labelName] ?: 0
+                                        // 成员还没查过就不显示计数, 选中时按需加载。
+                                        val labelCount = labelCounts[label.labelName]
                                         FilterChip(
                                             selected = isSelected,
                                             onClick = { selectedLabelName = if (isSelected) null else label.labelName },
                                             label = {
-                                                Text(stringResource(R.string.contact_label_with_count, label.labelName, labelCount))
+                                                Text(
+                                                    if (labelCount == null) label.labelName
+                                                    else stringResource(R.string.contact_label_with_count, label.labelName, labelCount)
+                                                )
                                             }
                                         )
                                     }
@@ -670,7 +737,7 @@ fun BaseContactSelector(
                                     items(options, key = { it.id }) { option ->
                                         val selectedId = if (filterMode == ContactFilterMode.AGGREGATION) selectedAggregationId else selectedGroupingId
                                         val isSelected = selectedId == option.id
-                                        val count = filteredContacts.count { it.wxId in option.wxIds }
+                                        val count = matchedContacts.count { it.wxId in option.wxIds }
                                         FilterChip(
                                             selected = isSelected,
                                             onClick = {
@@ -814,7 +881,20 @@ fun BaseContactSelector(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
-                if (displayedContacts.isEmpty()) {
+                if (!isTypeSetsLoaded || isLoadingLabelMembers || isSortingContacts) {
+                    // 分类数据还没就绪 / 标签成员或大列表正在加载: 先转圈, 不要一上来就渲染整张会话表。
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                } else if (displayedContacts.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -986,18 +1066,11 @@ fun SingleContactSelector(
     var searchQuery by remember { mutableStateOf("") }
     var selectedWxId by remember { mutableStateOf(initialSelectedWxId) }
 
-    val sortedContacts = remember(contacts) { sortContactsByDisplayName(contacts) }
-
-    val filteredContacts = remember(searchQuery, sortedContacts) {
-        filterSortedContacts(sortedContacts, searchQuery)
-    }
-
     BaseContactSelector(
         title = title,
         searchQuery = searchQuery,
         onSearchQueryChange = { searchQuery = it },
-        filteredContacts = filteredContacts,
-        allContacts = contacts,
+        contacts = contacts,
         confirmButtonText = stringResource(R.string.dialog_confirm),
         confirmButtonEnabled = selectedWxId != null,
         onDismiss = onDismiss,
@@ -1032,18 +1105,11 @@ fun ContactsSelector(
     // 列表全是群聊时, 允许一键清理「已退出/未加入」的群, 避免把不存在的群当成生效群。
     val isGroupSelector = contacts.isNotEmpty() && contacts.all { it.wxId.isGroupChatWxId }
 
-    val sortedContacts = remember(contacts) { sortContactsByDisplayName(contacts) }
-
-    val filteredContacts = remember(searchQuery, sortedContacts) {
-        filterSortedContacts(sortedContacts, searchQuery)
-    }
-
     BaseContactSelector(
         title = title,
         searchQuery = searchQuery,
         onSearchQueryChange = { searchQuery = it },
-        filteredContacts = filteredContacts,
-        allContacts = contacts,
+        contacts = contacts,
         confirmButtonText = stringResource(R.string.contact_confirm_selected_count, selectedWxIds.size),
         confirmButtonEnabled = true,
         onDismiss = onDismiss,
@@ -1123,8 +1189,7 @@ private class SortableContact(
  * 这里先给每个不同的显示名各算一份 [CollationKey] (每个名字只分析一次), 排序时只比较键。
  * `displayName` 是 getter (WeContact 每次都会重新拼字符串), 所以也只取一次。
  *
- * 调用方只在联系人列表变化时调用一次, 搜索时改用 [filterSortedContacts] 在已排好序的
- * 列表上做纯字符串过滤, 避免每敲一个字就在主线程上重跑一遍 ICU 排序。
+ * 只对当前分类真正要展示的列表调用, 所以点开「全部」之前不会为几万条会话算排序键。
  */
 private fun sortContactsByDisplayName(contacts: List<IWeContact>): List<IWeContact> {
     if (contacts.size < 2) return contacts
@@ -1144,11 +1209,11 @@ private fun sortContactsByDisplayName(contacts: List<IWeContact>): List<IWeConta
 }
 
 /**
- * 在已排好序的列表上过滤。过滤保序, 所以结果与"先过滤再排序"完全一致。
+ * 搜索过滤 (保序)。在排序之前调用, 所以每敲一个字只需要一次字符串包含判断。
  */
-private fun filterSortedContacts(sorted: List<IWeContact>, query: String): List<IWeContact> {
-    if (query.isEmpty()) return sorted
-    return sorted.filter {
+private fun filterContacts(contacts: List<IWeContact>, query: String): List<IWeContact> {
+    if (query.isEmpty()) return contacts
+    return contacts.filter {
         it.displayName.contains(query, ignoreCase = true) ||
                 it.wxId.contains(query, ignoreCase = true)
     }

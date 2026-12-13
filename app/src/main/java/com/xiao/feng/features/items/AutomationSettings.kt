@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.xiao.feng.R
@@ -22,9 +21,7 @@ import com.xiao.feng.utils.HostInfo
 import com.xiao.feng.utils.WeLogger
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import java.text.Collator
 import java.util.Calendar
-import java.util.Locale
 
 @Serializable
 data class AutomationToggleRule(val enabled: Boolean = false)
@@ -156,26 +153,12 @@ fun AutomationContactSettingsSelector(
     onOpen: (IWeContact) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
-    val collator = remember(currentLocale) { Collator.getInstance(currentLocale) }
-    val filteredContacts = remember(searchQuery, contacts, collator) {
-        contacts.filter {
-            it.displayName.contains(searchQuery, ignoreCase = true) ||
-                    it.wxId.contains(searchQuery, ignoreCase = true)
-        }.sortedWith(
-            compareBy<IWeContact> { it.displayName.isBlank() }
-                .thenComparator { first, second ->
-                    collator.compare(first.displayName, second.displayName)
-                }
-        )
-    }
 
     BaseContactSelector(
         title = title,
         searchQuery = searchQuery,
         onSearchQueryChange = { searchQuery = it },
-        filteredContacts = filteredContacts,
-        allContacts = contacts,
+        contacts = contacts,
         confirmButtonText = "",
         confirmButtonEnabled = false,
         showConfirmButton = false,

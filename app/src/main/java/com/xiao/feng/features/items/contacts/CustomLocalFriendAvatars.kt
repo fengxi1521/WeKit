@@ -84,9 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.lang.reflect.Field
 import java.lang.reflect.Method
-import java.text.Collator
 import java.util.Collections
-import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.div
@@ -800,7 +798,6 @@ object CustomLocalFriendAvatars : ClickableFeature(), IContactInfoProvider, IRes
         onRemove: (String) -> Unit
     ) {
         var searchQuery by remember { mutableStateOf("") }
-        val chinaCollator = remember { Collator.getInstance(Locale.CHINA) }
         val localizedContext = LocalXiaoFengLocalizedContext.current
 
         val fullContactsList = remember(contacts, entries) {
@@ -810,21 +807,11 @@ object CustomLocalFriendAvatars : ClickableFeature(), IContactInfoProvider, IRes
             (entryContacts + contacts).distinctBy { it.wxId }
         }
 
-        val filteredContacts = remember(searchQuery, fullContactsList, chinaCollator) {
-            fullContactsList.filter {
-                it.displayName.contains(searchQuery, ignoreCase = true) ||
-                        it.wxId.contains(searchQuery, ignoreCase = true)
-            }.sortedWith(
-                compareBy<IWeContact> { it.displayName.isBlank() }
-                    .thenComparator { c1, c2 -> chinaCollator.compare(c1.displayName, c2.displayName) }
-            )
-        }
-
         BaseContactSelector(
             title = stringResource(R.string.feature_custom_local_friend_avatars_name),
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
-            filteredContacts = filteredContacts,
+            contacts = fullContactsList,
             confirmButtonText = "",
             confirmButtonEnabled = false,
             showConfirmButton = false,
