@@ -100,6 +100,7 @@ object ConversationAggregation : ClickableFeature(),
     WeDatabaseListenerApi.IQueryListener,
     WeDatabaseListenerApi.IInsertListener,
     WeDatabaseListenerApi.IUpdateListener,
+    WeDatabaseListenerApi.IDeleteListener,
     WeStartActivityApi.IStartActivityListener,
     IResolveDex {
 
@@ -410,6 +411,37 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     /**
+     * 进入归拢容器前摘掉已经退出/解散的群。宿主的删除路径不一定走 [onDelete] 监听 (有些写法用
+     * execSQL), 光靠收敛兜底要等到回首页, 这期间归拢里会一直留着一行打不开、也删不掉的空会话。
+     */
+    private fun pruneVanishedGroups(folderId: String) {
+        val folder = folderById(folderId) ?: return
+        if (folder.type != FolderType.MANUAL) return
+        val vanished = findVanishedGroups(listOf(folder))
+        if (vanished.isEmpty()) return
+        WeLogger.i(TAG, "pruning vanished groups from folder ${folder.id}: $vanished")
+        runCatching {
+            runBlocking(Dispatchers.IO) {
+                vanished.forEach {
+                    XiaoFengDatabase.instance.conversationCollectionDao().removeFolderMember(folder.id, it)
+                }
+            }
+            // 容器紧接着就会查会话列表, 所以这里必须同步把这些成员的行摘干净,
+            // 交给下面的异步收敛就太晚了 —— 这次进入归拢仍然会看到那一行空会话。
+            if (isFolderSchemaReady()) {
+                withQueryRewriteSuppressed {
+                    WeDatabaseApi.transaction {
+                        deleteEmptyPlaceholderRows(vanished)
+                        unbindMembers(vanished)
+                    }
+                }
+            }
+        }.onFailure { WeLogger.w(TAG, "failed to prune vanished folder members", it) }
+        invalidateFolders()
+        syncFoldersToDatabase()
+    }
+
+    /**
      * Removes [talker] from the manual folder [folderId], persists, and rebuilds the index so the
      * row disappears from the folder immediately. No-op for missing / auto folders, or when the
      * talker isn't actually a member.
@@ -502,6 +534,24 @@ object ConversationAggregation : ClickableFeature(),
             }
         if (targetUsername != null && isFolderId(targetUsername)) return
         scheduleRefresh(targetUsername)
+    }
+
+    /**
+     * 自己退出群聊 (或被踢、群解散) 时微信会删掉 rcontact / chatroom 里的群记录, 但手动归拢的成员
+     * 列表还留着这个群: 收敛会按成员列表给它补一条空会话行, 于是群里已经没有这个人, 归拢里却残留
+     * 一行打不开、删不掉的空会话。这里在群记录被删的那一刻就把该群从所有归拢里摘掉。
+     */
+    override fun onDelete(table: String, whereClause: String?, whereArgs: Array<String>?) {
+        if (table != ContactTable.NAME && table != "chatroom") return
+        val goneRooms = whereArgs.orEmpty().filter { it.endsWith("@chatroom") }
+        if (goneRooms.isEmpty()) return
+        // 只有归拢里确实有这个群才需要收敛, 否则每次联系人删除都会触发一次全表重建。
+        val tracked = goneRooms.filter { room -> membersByFolder.values.any { room in it } }
+        if (tracked.isEmpty()) return
+        WeLogger.i(TAG, "groups gone from host, removing from folders: $tracked")
+        storageScope.launch {
+            tracked.forEach { removeFromAllManualFolders(it) }
+        }
     }
 
     /**
@@ -804,6 +854,9 @@ object ConversationAggregation : ClickableFeature(),
                 val activity = thisObject as? BaseConversationUI ?: return@hookBefore
                 val folderId = readFolderIdFromIntent(activity.intent) ?: return@hookBefore
                 activeFolderId = folderId
+                // 从归拢里打开群聊退出群聊后返回时, 成员列表还留着这个群; 必须在容器查列表之前摘掉,
+                // 否则归拢里会留一行点不开、也删不掉的空会话。
+                pruneVanishedGroups(folderId)
                 // 后台消息可能把成员的 parentRef 冲掉, 在列表查询前再兜一次底。
                 ensureFolderRowsBound(folderId)
             }
@@ -1295,7 +1348,10 @@ object ConversationAggregation : ClickableFeature(),
         runCatching {
             withQueryRewriteSuppressed {
                 if (!isFolderSchemaReady()) return@withQueryRewriteSuppressed
-                val desiredMembers = resolveOwnedMembers(folders)
+                // 已经退出/解散的群在 rcontact 里已经没有记录, 手动归拢的成员列表却还留着它
+                // (删除监听可能被宿主的其它写法绕过), 这里再兜一层, 避免归拢里留下打不开的空会话。
+                val vanishedGroups = findVanishedGroups(folders)
+                val desiredMembers = resolveOwnedMembers(folders, vanishedGroups)
                 val resolvedAt = SystemClock.elapsedRealtime()
                 val desiredOwners = reverseMemberIndex(desiredMembers)
                 val currentOwners = readCurrentMemberOwners()
@@ -1408,7 +1464,38 @@ object ConversationAggregation : ClickableFeature(),
         }
     }
 
-    private fun resolveOwnedMembers(folders: List<ChatFolder>): Map<String, List<String>> {
+    /**
+     * 手动归拢成员里已经退出 (或被踢、群解散) 的群: 这些群在 rcontact 里已经没有记录。
+     * 只要成员已经不在群里, 就不该再在归拢里占一行。
+     */
+    private fun findVanishedGroups(folders: List<ChatFolder>): Set<String> {
+        val rooms = folders.asSequence()
+            .filter { it.type == FolderType.MANUAL }
+            .flatMap { it.members.asSequence() }
+            .filter { it.endsWith("@chatroom") }
+            .distinct()
+            .toList()
+        if (rooms.isEmpty() || !WeDatabaseApi.isReady) return emptySet()
+        val alive = linkedSetOf<String>()
+        rooms.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+            val checked = runCatching {
+                queryUsernames(
+                    "SELECT ${ContactTable.USERNAME} FROM ${ContactTable.NAME} " +
+                            "WHERE ${ContactTable.USERNAME} IN (${placeholders(chunk.size)})",
+                    *chunk.toTypedArray()
+                )
+            }.onFailure { WeLogger.w(TAG, "failed to check vanished groups", it) }
+            // 查询失败时按"都还在"处理, 不能把成员列表一次性清空。
+            if (checked.isFailure) return emptySet()
+            alive += checked.getOrThrow()
+        }
+        return rooms.filterTo(linkedSetOf()) { it !in alive }
+    }
+
+    private fun resolveOwnedMembers(
+        folders: List<ChatFolder>,
+        vanishedGroups: Set<String> = emptySet(),
+    ): Map<String, List<String>> {
         // 归拢套归拢: 父归拢的成员列表里可以直接放子归拢的虚拟会话 id, 子归拢行随后会和普通
         // 成员一样绑定 parentRef, 于是父归拢的容器里就能看到并点进子归拢。
         val knownFolderIds = folders.mapTo(hashSetOf()) { it.id }
@@ -1416,7 +1503,11 @@ object ConversationAggregation : ClickableFeature(),
         val ownerByMember = linkedMapOf<String, String>()
         folders.forEach { folder ->
             val resolved = resolveFolderMembers(folder).filter { !isFolderId(it) || it in knownFolderIds }
-            val members = if (folder.type == FolderType.MANUAL) resolved.distinct() else resolved.filterNot(::isFolderId)
+            val members = if (folder.type == FolderType.MANUAL) {
+                resolved.distinct().filterNot { it in vanishedGroups }
+            } else {
+                resolved.filterNot(::isFolderId)
+            }
             candidates[folder.id] = members
             members.forEach { ownerByMember[it] = folder.id }
         }
@@ -2766,9 +2857,10 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     /** 只读一列用户名的查询: 避免为每一行构造 Map (自定义 SQL 可能命中上万行)。 */
-    private fun queryUsernames(sql: String): List<String> {
+    private fun queryUsernames(sql: String, vararg args: String): List<String> {
         val result = ArrayList<String>()
-        WeDatabaseApi.rawQuery(sql).use { cursor ->
+        val bindArgs: Array<Any>? = if (args.isEmpty()) null else Array(args.size) { args[it] }
+        WeDatabaseApi.rawQuery(sql, bindArgs).use { cursor ->
             val named = cursor.getColumnIndex("username")
             val index = if (named >= 0) named else 0
             while (cursor.moveToNext()) {

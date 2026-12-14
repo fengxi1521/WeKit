@@ -42,11 +42,16 @@ object WeDatabaseListenerApi : ApiFeature() {
         fun onQuery(sql: String): String?
     }
 
+    fun interface IDeleteListener {
+        fun onDelete(table: String, whereClause: String?, whereArgs: Array<String>?)
+    }
+
     private const val TAG = "WeDatabaseListenerApi"
 
     private val insertListeners = CopyOnWriteArrayList<IInsertListener>()
     private val updateListeners = CopyOnWriteArrayList<IUpdateListener>()
     private val queryListeners = CopyOnWriteArrayList<IQueryListener>()
+    private val deleteListeners = CopyOnWriteArrayList<IDeleteListener>()
 
     fun addListener(listener: Any) {
         if (listener is IInsertListener) {
@@ -57,6 +62,9 @@ object WeDatabaseListenerApi : ApiFeature() {
         }
         if (listener is IQueryListener) {
             queryListeners.add(listener)
+        }
+        if (listener is IDeleteListener) {
+            deleteListeners.add(listener)
         }
     }
 
@@ -70,11 +78,15 @@ object WeDatabaseListenerApi : ApiFeature() {
         if (listener is IQueryListener) {
             queryListeners.remove(listener)
         }
+        if (listener is IDeleteListener) {
+            deleteListeners.remove(listener)
+        }
     }
 
     override fun onEnable() {
         hookDatabaseInsert()
         hookDatabaseUpdate()
+        hookDatabaseDelete()
         hookDatabaseQuery()
     }
 
@@ -82,6 +94,7 @@ object WeDatabaseListenerApi : ApiFeature() {
         insertListeners.clear()
         updateListeners.clear()
         queryListeners.clear()
+        deleteListeners.clear()
     }
 
     // ==================== 私有辅助方法 ====================
@@ -196,6 +209,36 @@ object WeDatabaseListenerApi : ApiFeature() {
                         WeLogger.e(TAG, "update dispatch failed", e)
                     }
                 }
+        }
+    }
+
+    // ==================== Delete Hook ====================
+
+    private fun hookDatabaseDelete() {
+        listOf(
+            "com.tencent.wcdb.database.SQLiteDatabase", "com.tencent.wcdb.compat.SQLiteDatabase"
+        ).forEach { className ->
+            runCatching {
+                className.toClass().reflekt()
+                    .firstMethod {
+                        name = "delete"
+                        parameterCount = 3
+                    }
+                    .hookBefore {
+                        if (deleteListeners.isEmpty()) return@hookBefore
+
+                        val table = args[0] as? String ?: return@hookBefore
+                        val whereArgs = (args[2] as? Array<*>)?.mapNotNull { it as? String }?.toTypedArray()
+
+                        logWithStack("Delete", table, args)
+
+                        try {
+                            deleteListeners.forEach { it.onDelete(table, args[1] as? String, whereArgs) }
+                        } catch (e: Throwable) {
+                            WeLogger.e(TAG, "delete dispatch failed", e)
+                        }
+                    }
+            }.onFailure { WeLogger.w(TAG, "delete hook failed on $className", it) }
         }
     }
 
