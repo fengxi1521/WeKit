@@ -1932,42 +1932,57 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
      * 宿主的文件名辅助类 (mh4.z0 -> J/U) 在本进程里 `<clinit>` 会失败 (context 为 null), 算不出
      * 确切文件名, 但目录 (SnsCore.getAccSnsPath + j6.d) 是可用的, 所以按目录 + 写入时间认新文件。
      */
+    /** 宿主下载结果: 落地文件路径 + 一句可显示的诊断 (失败原因写进 AI 评论诊断)。 */
+    data class HostImageFetch(val path: String?, val status: String)
+
     suspend fun downloadImageByHost(
         media: TimelineObjectProto.MediaObjProto,
         nativeMedia: Any,
         timeoutMs: Long = 15_000,
         downType: Int = 2,
-    ): String? {
-        val mediaId = media.id ?: return null
+    ): HostImageFetch {
+        val mediaId = media.id ?: return HostImageFetch(null, "媒体缺少 id")
         val dirPath = runCatching {
             val pg = methodGetAccSnsPath.method.invoke(null) as String
             methodGetMediaFilePath.method.invoke(null, pg, mediaId) as String
         }.onFailure {
             WeLogger.w(TAG, "downloadImageByHost: media dir unavailable", it)
-        }.getOrNull() ?: return null
+        }.getOrNull() ?: return HostImageFetch(null, "算不出媒体目录")
 
         val since = System.currentTimeMillis() - 1_000
         val triggered = withContext(Dispatchers.Main.immediate) {
             triggerImageDownload(nativeMedia, downType)
         }
-        WeLogger.i(TAG, "downloadImageByHost: dir=$dirPath, trigger=$triggered")
-        if (!triggered) return null
-
         val dir = File(dirPath)
+        val root = dir.parentFile ?: dir
+        WeLogger.i(
+            TAG,
+            "downloadImageByHost: dir=$dirPath, dirExists=${dir.isDirectory}, " +
+                    "rootExit=${root.isDirectory}, trigger=$triggered"
+        )
+        if (!triggered) {
+            return HostImageFetch(null, "宿主没接受下载请求（dir=${dir.name}, exists=${dir.isDirectory}）")
+        }
+
         val deadline = System.currentTimeMillis() + timeoutMs
+        var newestCount = 0
         while (System.currentTimeMillis() < deadline) {
             delay(400)
-            val hit = dir.listFiles()
-                ?.filter { it.isFile && it.length() > 4_096 && it.lastModified() >= since }
-                ?.filter { it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) }
-                ?.maxByOrNull { it.lastModified() }
+            val candidates = (dir.listFiles()?.toList().orEmpty() + root.listFiles()?.toList().orEmpty())
+                .filter { it.isFile && it.length() > 4_096 && it.lastModified() >= since }
+                .filter { it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) }
+            newestCount = maxOf(newestCount, candidates.size)
+            val hit = candidates.maxByOrNull { it.lastModified() }
             if (hit != null) {
                 WeLogger.i(TAG, "downloadImageByHost: got ${hit.name} (${hit.length()} bytes)")
-                return hit.absolutePath
+                return HostImageFetch(hit.absolutePath, "宿主已下载 ${hit.name}")
             }
         }
         WeLogger.w(TAG, "downloadImageByHost: no new file in $dirPath within ${timeoutMs}ms")
-        return null
+        return HostImageFetch(
+            null,
+            "宿主下载超时（dir 存在=${dir.isDirectory}, 新文件=$newestCount）",
+        )
     }
 
     suspend fun ensureImageCached(

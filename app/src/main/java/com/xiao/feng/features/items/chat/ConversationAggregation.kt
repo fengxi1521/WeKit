@@ -439,7 +439,9 @@ object ConversationAggregation : ClickableFeature(),
             }
         }.onFailure { WeLogger.w(TAG, "failed to prune vanished folder members", it) }
         invalidateFolders()
-        syncFoldersToDatabase()
+        // 不能在这里做全表重建 (reloadConversations): 归拢容器刚恢复就被重建, 很容易直接
+        // finish 掉退到首页。只通知父归拢这一行, 容器下次进入时成员自然已经少了。
+        WeConversationApi.refreshConversation(folder.id)
     }
 
     /**
@@ -855,11 +857,15 @@ object ConversationAggregation : ClickableFeature(),
                 val activity = thisObject as? BaseConversationUI ?: return@hookBefore
                 val folderId = readFolderIdFromIntent(activity.intent) ?: return@hookBefore
                 activeFolderId = folderId
-                // 从归拢里打开群聊退出群聊后返回时, 成员列表还留着这个群; 必须在容器查列表之前摘掉,
-                // 否则归拢里会留一行点不开、也删不掉的空会话。
-                pruneVanishedGroups(folderId)
                 // 后台消息可能把成员的 parentRef 冲掉, 在列表查询前再兜一次底。
                 ensureFolderRowsBound(folderId)
+            }
+            // 退群清理必须放在容器自己加载完列表之后: 放在 onResume 之前会让它查到空列表,
+            // 于是直接 finish 掉归拢、退回首页。
+            firstMethod("onResume").hookAfter {
+                val activity = thisObject as? BaseConversationUI ?: return@hookAfter
+                val folderId = readFolderIdFromIntent(activity.intent) ?: return@hookAfter
+                pruneVanishedGroups(folderId)
             }
 
             firstMethod("onResume").hookAfter {

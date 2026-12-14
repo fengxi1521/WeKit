@@ -330,15 +330,15 @@ object AutoCommentAi {
                 val nativeMedia = nativeMediaList?.getOrNull(index)
                 if (nativeMedia != null) {
                     origin = "host"
-                    bytes = runCatching {
+                    val fetched = runCatching {
                         WeMomentsApi.downloadImageByHost(media, nativeMedia, HOST_FETCH_TIMEOUT_MS)
-                            ?.let(::readCachedBytes)
                     }.onFailure {
                         diag += "第 ${index + 1} 张：宿主下载异常（${it.javaClass.simpleName}）"
                         WeLogger.w(TAG, "image $index: host download failed", it)
-                    }.getOrNull()?.takeUnless(::isPlaceholderImage)
+                    }.getOrNull()
+                    bytes = fetched?.path?.let(::readCachedBytes)?.takeUnless(::isPlaceholderImage)
                     if (bytes == null) {
-                        diag += "第 ${index + 1} 张：宿主下载失败或超时"
+                        diag += "第 ${index + 1} 张：${fetched?.status ?: "宿主下载异常"}"
                     }
                 } else {
                     diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信下载"
