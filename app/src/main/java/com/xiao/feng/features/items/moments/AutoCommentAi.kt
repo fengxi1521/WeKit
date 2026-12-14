@@ -27,6 +27,7 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Writes a Moments comment from the post text plus its pictures through DeepSeek's
@@ -322,35 +323,37 @@ object AutoCommentAi {
                 }.getOrNull()
             }
 
-            var bytes = cachedPath?.let(::readCachedBytes)
+            var bytes = cachedPath?.let(::readCachedBytes)?.takeUnless(::isPlaceholderImage)
             var origin = "cache"
-            if (bytes == null) {
-                bytes = downloadFirstAvailable(urls, index, diag)
-                origin = if (isVideo) "cover" else "cdn"
-            }
             if (bytes == null && !isVideo) {
+                // CDN 直连只会拿到微信的「暂时无法查看」占位图, 真图必须让宿主自己下。
                 val nativeMedia = nativeMediaList?.getOrNull(index)
                 if (nativeMedia != null) {
                     origin = "host"
-                    // 宿主图片缓存类在部分进程里可能初始化失败 (NoClassDefFoundError),
-                    // 图片拿不到就退化成只用文字, 不能让整条朋友圈评论直接失败。
                     bytes = runCatching {
-                        WeMomentsApi.ensureImageCached(media, nativeMedia, HOST_FETCH_TIMEOUT_MS)
+                        WeMomentsApi.downloadImageByHost(media, nativeMedia, HOST_FETCH_TIMEOUT_MS)
                             ?.let(::readCachedBytes)
                     }.onFailure {
-                        diag += "第 ${index + 1} 张：微信缓存读取异常（${it.javaClass.simpleName}）"
-                        WeLogger.w(TAG, "image $index: host image cache failed", it)
-                    }.getOrNull()
+                        diag += "第 ${index + 1} 张：宿主下载异常（${it.javaClass.simpleName}）"
+                        WeLogger.w(TAG, "image $index: host download failed", it)
+                    }.getOrNull()?.takeUnless(::isPlaceholderImage)
                     if (bytes == null) {
-                        diag += "第 ${index + 1} 张：微信缓存下载失败或超时（${WeMomentsApi.lastImageFetchStatus ?: "无状态"}）"
+                        diag += "第 ${index + 1} 张：宿主下载失败或超时"
                     }
                 } else {
                     diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信下载"
                 }
             }
             if (bytes == null) {
-                diag += "第 ${index + 1} 项：缓存、CDN、原生下载都失败"
-                WeLogger.w(TAG, "media $index: no cached file, no CDN copy and host download failed")
+                bytes = downloadFirstAvailable(urls, index, diag)?.takeUnless(::isPlaceholderImage)
+                origin = if (isVideo) "cover" else "cdn"
+                if (bytes != null) {
+                    diag += "第 ${index + 1} 项：CDN 可用"
+                }
+            }
+            if (bytes == null) {
+                diag += "第 ${index + 1} 项：缓存、宿主下载、CDN 都拿不到可用图片"
+                WeLogger.w(TAG, "media $index: no cached file, no host download and no usable CDN copy")
                 continue
             }
             val image = encodeImage(bytes)
@@ -368,6 +371,19 @@ object AutoCommentAi {
     }
 
     /** Cached Moments images may live on WeChat's VFS, so copy them out before reading. */
+    /**
+     * 微信 CDN 对没有授权的请求回的是 120x120 的「暂时无法查看」占位图 (5093 字节 PNG)。
+     * 把它发给模型只会得到「图挂了兄弟」这类评论, 所以按指纹一律丢掉。
+     */
+    private const val PLACEHOLDER_IMAGE_BYTES = 5_093
+    private const val PLACEHOLDER_IMAGE_MD5 = "fee9458c29cdccf10af7ec01155dc7f0"
+
+    private fun isPlaceholderImage(bytes: ByteArray): Boolean {
+        if (bytes.size != PLACEHOLDER_IMAGE_BYTES) return false
+        val digest = MessageDigest.getInstance("MD5").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) } == PLACEHOLDER_IMAGE_MD5
+    }
+
     private fun readCachedBytes(path: String): ByteArray? {
         val dir = File(HostInfo.application.cacheDir, "auto_comment_ai").apply { mkdirs() }
         val temp = File(dir, "img_${System.nanoTime()}")

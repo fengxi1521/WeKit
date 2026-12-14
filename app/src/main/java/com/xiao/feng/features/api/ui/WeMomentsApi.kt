@@ -49,6 +49,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.reflect.Field
@@ -1922,6 +1923,51 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             WeLogger.e(TAG, "failed to trigger Moments image download", it)
             false
         }
+    }
+
+    /**
+     * 直连 CDN 在 8.0.78 上只会拿到「暂时无法查看」占位图 (未授权), 真图必须交给宿主自己下:
+     * 触发 addDownLoadSns, 再在该媒体的 sns 缓存目录里等新文件落地。
+     *
+     * 宿主的文件名辅助类 (mh4.z0 -> J/U) 在本进程里 `<clinit>` 会失败 (context 为 null), 算不出
+     * 确切文件名, 但目录 (SnsCore.getAccSnsPath + j6.d) 是可用的, 所以按目录 + 写入时间认新文件。
+     */
+    suspend fun downloadImageByHost(
+        media: TimelineObjectProto.MediaObjProto,
+        nativeMedia: Any,
+        timeoutMs: Long = 15_000,
+        downType: Int = 2,
+    ): String? {
+        val mediaId = media.id ?: return null
+        val dirPath = runCatching {
+            val pg = methodGetAccSnsPath.method.invoke(null) as String
+            methodGetMediaFilePath.method.invoke(null, pg, mediaId) as String
+        }.onFailure {
+            WeLogger.w(TAG, "downloadImageByHost: media dir unavailable", it)
+        }.getOrNull() ?: return null
+
+        val since = System.currentTimeMillis() - 1_000
+        val triggered = withContext(Dispatchers.Main.immediate) {
+            triggerImageDownload(nativeMedia, downType)
+        }
+        WeLogger.i(TAG, "downloadImageByHost: dir=$dirPath, trigger=$triggered")
+        if (!triggered) return null
+
+        val dir = File(dirPath)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            delay(400)
+            val hit = dir.listFiles()
+                ?.filter { it.isFile && it.length() > 4_096 && it.lastModified() >= since }
+                ?.filter { it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) }
+                ?.maxByOrNull { it.lastModified() }
+            if (hit != null) {
+                WeLogger.i(TAG, "downloadImageByHost: got ${hit.name} (${hit.length()} bytes)")
+                return hit.absolutePath
+            }
+        }
+        WeLogger.w(TAG, "downloadImageByHost: no new file in $dirPath within ${timeoutMs}ms")
+        return null
     }
 
     suspend fun ensureImageCached(
