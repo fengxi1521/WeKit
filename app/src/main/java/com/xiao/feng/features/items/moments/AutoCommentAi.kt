@@ -95,9 +95,12 @@ object AutoCommentAi {
         }
         val text = WeMomentsApi.getContentText(snsInfo).orEmpty()
         diag += "文字 ${text.length} 字"
-        val images = runBlocking(Dispatchers.IO) { collectImages(snsInfo, config.maxImages, diag) }
+        val collected = runBlocking(Dispatchers.IO) { collectImages(snsInfo, config.maxImages, diag) }
+        val images = collected.images
         diag += "可用图片 ${images.size} 张"
-        if (text.isBlank() && images.isEmpty()) {
+        // 纯视频朋友圈只有视频本体, 既没有文字也常常拿不到封面; 只要确认是视频就照常评论,
+        // 不能让视频帖直接跳过。
+        if (text.isBlank() && images.isEmpty() && !collected.hasVideo) {
             return finish(
                 "skipping comment: the post has neither text nor readable images",
                 diag,
@@ -112,7 +115,11 @@ object AutoCommentAi {
         fun messagesFor(attached: List<LlmImage>): List<LlmMessage> {
             val userText = buildString {
                 append("朋友圈文字：")
-                append(text.trim().ifBlank { "（无文字）" })
+                append(
+                    text.trim().ifBlank {
+                        if (collected.hasVideo) "（这是一条视频朋友圈，没有文字）" else "（无文字）"
+                    }
+                )
                 if (attached.isNotEmpty()) {
                     append("\n附图 ")
                     append(attached.size)
@@ -238,23 +245,27 @@ object AutoCommentAi {
         }
     }
 
+    /** [collectImages] 的结果: 取到的图片, 以及这条朋友圈是否含视频。 */
+    private data class CollectedImages(val images: List<LlmImage>, val hasVideo: Boolean)
+
     /** Collects up to [limit] pictures, from the host cache first and the CDN url otherwise. */
     private suspend fun collectImages(
         snsInfo: Any?,
         limit: Int,
         diag: MutableList<String>,
-    ): List<LlmImage> {
-        if (limit <= 0) {
-            diag += "读取图片数设置为 0，只用文字"
-            return emptyList()
-        }
+    ): CollectedImages {
         // Read the media list from the stored proto directly: the native object is only needed for
         // local cache paths, and its resolution can fail for background (not-yet-rendered) posts.
         val mediaList = WeMomentsApi.getTimelineProto(snsInfo)?.contentObj?.mediaList.orEmpty()
+        val hasVideo = mediaList.any { it.type == MEDIA_TYPE_VIDEO }
         if (mediaList.isEmpty()) {
             diag += "帖子内容里没有图片项"
             WeLogger.i(TAG, "post has no media entries")
-            return emptyList()
+            return CollectedImages(emptyList(), hasVideo = false)
+        }
+        if (limit <= 0) {
+            diag += "读取图片数设置为 0，只用文字"
+            return CollectedImages(emptyList(), hasVideo)
         }
         val nativeMediaList = runCatching {
             WeMomentsApi.getMomentContent(snsInfo)?.nativeMediaList
@@ -264,7 +275,7 @@ object AutoCommentAi {
         diag += "图片项 ${mediaList.size} 个，原生对象 ${nativeMediaList?.size ?: -1}"
         WeLogger.i(
             TAG,
-            "post media: proto=${mediaList.size}, native=${nativeMediaList?.size ?: -1}",
+            "post media: proto=${mediaList.size}, native=${nativeMediaList?.size ?: -1}, hasVideo=$hasVideo",
         )
         val images = mutableListOf<LlmImage>()
         for (index in mediaList.indices) {
@@ -281,7 +292,20 @@ object AutoCommentAi {
                     .distinct()
             }
             if (isVideo && urls.isEmpty()) {
-                diag += "第 ${index + 1} 项：视频，没有封面图，跳过"
+                // 视频项本身不带封面 url 时, 先看宿主是否已把首帧缩略图落在本地 (列表里渲染过就有);
+                // 拿不到也只是少一张图, 视频帖仍然照常评论。
+                val thumbBytes = nativeMediaList?.getOrNull(index)
+                    ?.let { runCatching { WeMomentsApi.getVideoThumbCachePath(it) }.getOrNull() }
+                    ?.let(::readCachedBytes)
+                if (thumbBytes != null) {
+                    val cover = encodeImage(thumbBytes)
+                    if (cover != null) {
+                        diag += "第 ${index + 1} 项：视频，用本地封面 ${thumbBytes.size} 字节"
+                        images += cover
+                        continue
+                    }
+                }
+                diag += "第 ${index + 1} 项：视频，没有封面图，按纯视频评论"
                 continue
             }
             diag += "第 ${index + 1} 项：type=${media.type}${if (isVideo) "（视频封面）" else ""} " +
@@ -340,7 +364,7 @@ object AutoCommentAi {
             images += image
         }
         WeLogger.i(TAG, "collected ${images.size} image(s) for the comment")
-        return images
+        return CollectedImages(images, hasVideo)
     }
 
     /** Cached Moments images may live on WeChat's VFS, so copy them out before reading. */

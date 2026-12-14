@@ -2246,12 +2246,19 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
 
     fun fetchVideoThumbPath(nativeMediaList: LinkedList<*>): String? {
         val nativeMediaObj = nativeMediaList.firstOrNull() ?: return null
+        return getVideoThumbCachePath(nativeMediaObj)
+    }
+
+    /**
+     * 视频项已落地到本地的封面 (首帧缩略图) 路径; 朋友圈列表里渲染过才有, 未缓存返回 null。
+     */
+    fun getVideoThumbCachePath(nativeMediaObj: Any): String? {
         return runCatching {
             methodGetSnsVideoThumbImagePath.method.invoke(null, nativeMediaObj) as? String
         }.getOrElse {
             WeLogger.e(TAG, "failed to get moment video thumb path", it)
             null
-        }
+        }?.takeIf { it.isNotBlank() }
     }
 
     /**
