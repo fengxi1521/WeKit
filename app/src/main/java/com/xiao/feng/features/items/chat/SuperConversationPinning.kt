@@ -115,6 +115,12 @@ object SuperConversationPinning : SwitchFeature(),
 //        return rewritten
 //    }
 
+    /** 归拢容器等其它入口复用同一套优先级设置, 保证两边读写的是同一份数据。 */
+    fun promptPriority(context: Context, talker: String) {
+        if (talker.isEmpty()) return
+        showPriorityDialog(context, talker)
+    }
+
     private fun showPriorityDialog(context: Context, talker: String) {
         showComposeDialog(context) {
             var priority by remember(talker) { mutableIntStateOf(priorityOf(talker)) }
@@ -158,6 +164,8 @@ object SuperConversationPinning : SwitchFeature(),
         priorities = updated
         storedPriorities = DefaultJson.encodeToString(updated)
         mvvmOrderingApplied.set(false)
+        // 优先级只在同一置顶状态内比较, 不置顶就永远排不到最前面, 所以设了优先级就顺手置顶。
+        if (priority > 0) WeConversationApi.setPinned(talker, true)
         WeLogger.i(TAG, "saved priority $priority for $talker")
         WeConversationApi.reloadConversations()
     }

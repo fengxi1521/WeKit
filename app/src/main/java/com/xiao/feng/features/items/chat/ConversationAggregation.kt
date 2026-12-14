@@ -116,6 +116,7 @@ object ConversationAggregation : ClickableFeature(),
     private const val REMOVE_FROM_FOLDER_MENU_ID = 777020
     private const val PIN_CHILD_FOLDER_MENU_ID = 777021
     private const val MOVE_TO_FOLDER_MENU_ID = 777022
+    private const val PIN_PRIORITY_MENU_ID = 777023
 
     // Order pushes our item to the end of the container's context menu (its own items use 0).
     private const val REMOVE_FROM_FOLDER_MENU_ORDER = 1000
@@ -941,6 +942,15 @@ object ConversationAggregation : ClickableFeature(),
                             ),
                         )
                     }
+                    // 归拢内的普通对话也能设「置顶优先级」, 和首页长按菜单读写同一份数据。
+                    if (!childFolder && SuperConversationPinning.isEnabled) {
+                        menu.add(
+                            0,
+                            PIN_PRIORITY_MENU_ID,
+                            REMOVE_FROM_FOLDER_MENU_ORDER,
+                            localizedChatString(R.string.chat_pinning_set_priority),
+                        )
+                    }
                     menu.add(
                         0,
                         MOVE_TO_FOLDER_MENU_ID,
@@ -966,6 +976,11 @@ object ConversationAggregation : ClickableFeature(),
                     if (menuItem?.itemId == PIN_CHILD_FOLDER_MENU_ID) {
                         runCatching { toggleChildFolderPin(talker) }
                             .onFailure { WeLogger.e(TAG, "failed to pin child folder", it) }
+                        return@newProxyInstance null
+                    }
+                    if (menuItem?.itemId == PIN_PRIORITY_MENU_ID) {
+                        runCatching { SuperConversationPinning.promptPriority(anchor.context, talker) }
+                            .onFailure { WeLogger.e(TAG, "failed to open pin priority dialog", it) }
                         return@newProxyInstance null
                     }
                     if (menuItem?.itemId == MOVE_TO_FOLDER_MENU_ID) {
