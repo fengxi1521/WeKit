@@ -344,11 +344,12 @@ object AutoCommentAi {
                     diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信下载"
                 }
             }
-            if (bytes == null) {
+            if (bytes == null && isVideo) {
+                // 朋友圈图片的 CDN 直连只会回「暂时无法查看」占位图, 只有视频封面还值得试一下。
                 bytes = downloadFirstAvailable(urls, index, diag)?.takeUnless(::isPlaceholderImage)
-                origin = if (isVideo) "cover" else "cdn"
+                origin = "cover"
                 if (bytes != null) {
-                    diag += "第 ${index + 1} 项：CDN 可用"
+                    diag += "第 ${index + 1} 项：封面 CDN 可用"
                 }
             }
             if (bytes == null) {

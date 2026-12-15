@@ -1932,7 +1932,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             // downType=2 才会选中原图 url (bd4.g, .../0) 并落地 snsb_; downType=1 选的是缩略图 url。
             val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
             val callback = createSnsDownloadCallback()
-                ?: return "还没抓到宿主的下载回调（${callbackType.simpleName}），先刷一下朋友圈再试"
+                ?: return "宿主的下载回调不可用（${callbackType.simpleName}），本机拿不到朋友圈图片"
             val ret = methodAddDownLoadSns.method.invoke(
                 manager, nativeMedia, downType, callback, timelineSourceScene
             )

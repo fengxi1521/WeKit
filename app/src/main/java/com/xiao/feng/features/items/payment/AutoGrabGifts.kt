@@ -80,10 +80,25 @@ object AutoGrabGifts : ClickableFeature() {
             WeLogger.w(TAG, "gift message but orderid is empty")
             return
         }
+        // giftstatus: 0 未领取, 6 未抽中 (已经被别人抽走/抽奖结束)。后者再触发任务也没有意义。
+        val giftStatus = XmlUtils.extractXmlTag(xml, "giftstatus").trim()
+        if (giftStatus.isNotEmpty() && giftStatus != "0") {
+            WeLogger.i(
+                TAG,
+                "gift orderId=$orderId is not claimable: giftstatus=$giftStatus, " +
+                        "takemethod=${XmlUtils.extractXmlTag(xml, "takemethod").trim()}, " +
+                        "wording=${XmlUtils.extractXmlTag(xml, "detailstatuswording").trim()}",
+            )
+            return
+        }
         if (!markHandled(orderId)) return
 
         val delayMillis = delaySeconds.coerceAtLeast(0) * 1000L
-        WeLogger.i(TAG, "gift message detected, orderId=$orderId, delay=$delayMillis")
+        WeLogger.i(
+            TAG,
+            "gift message detected, orderId=$orderId, giftstatus=$giftStatus, " +
+                    "takemethod=${XmlUtils.extractXmlTag(xml, "takemethod").trim()}, delay=$delayMillis",
+        )
         mainHandler.postDelayed({
             if (isEnabled) {
                 val ok = WeGiftApi.grab(msgInfo.instance)
