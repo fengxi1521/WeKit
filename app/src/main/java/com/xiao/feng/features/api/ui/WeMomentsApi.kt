@@ -1908,20 +1908,31 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }.getOrNull()
     }
 
-    private fun triggerImageDownload(nativeMedia: Any, downType: Int = 2): Boolean {
+    /** 返回 null 表示宿主接受了下载请求, 否则返回失败原因 (写进 AI 评论诊断)。 */
+    private fun triggerImageDownload(nativeMedia: Any, downType: Int = 2): String? {
         return runCatching {
             val manager = methodGetSnsDownManager.method.invoke(null)
             WeLogger.i(TAG, "trigger start: managerNull=${manager == null}, downType=$downType, looper=${Looper.myLooper()}")
 
             // 复刻查看大图时的调用: DownloadManager.addDownLoadSns(mediaObj, 2, callback, timelineScene)。
             // downType=2 才会选中原图 url (bd4.g, .../0) 并落地 snsb_; downType=1 选的是缩略图 url。
-            val callback = createSnsDownloadCallback() ?: return false
-            val result = methodAddDownLoadSns.method.invoke(manager, nativeMedia, downType, callback, timelineSourceScene) as? Boolean == true
-            WeLogger.i(TAG, "trigger Moments image download (downType=$downType): result=$result")
-            result
+            val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
+            val callback = createSnsDownloadCallback()
+                ?: return "回调不可代理（${callbackType.simpleName}, interface=${callbackType.isInterface}）"
+            val ret = methodAddDownLoadSns.method.invoke(
+                manager, nativeMedia, downType, callback, timelineSourceScene
+            )
+            val ok = when (ret) {
+                is Boolean -> ret
+                is Number -> ret.toLong() >= 0
+                null -> methodAddDownLoadSns.method.returnType == Void.TYPE
+                else -> true
+            }
+            WeLogger.i(TAG, "trigger Moments image download (downType=$downType): ret=$ret, ok=$ok")
+            if (ok) null else "addDownLoadSns 返回 $ret（${methodAddDownLoadSns.method.returnType.simpleName}）"
         }.getOrElse {
             WeLogger.e(TAG, "failed to trigger Moments image download", it)
-            false
+            "触发异常 ${it.javaClass.simpleName}: ${it.message}"
         }
     }
 
@@ -1942,15 +1953,16 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         downType: Int = 2,
     ): HostImageFetch {
         val mediaId = media.id ?: return HostImageFetch(null, "媒体缺少 id")
+        var accPath = ""
         val dirPath = runCatching {
-            val pg = methodGetAccSnsPath.method.invoke(null) as String
-            methodGetMediaFilePath.method.invoke(null, pg, mediaId) as String
+            accPath = methodGetAccSnsPath.method.invoke(null) as String
+            methodGetMediaFilePath.method.invoke(null, accPath, mediaId) as String
         }.onFailure {
             WeLogger.w(TAG, "downloadImageByHost: media dir unavailable", it)
-        }.getOrNull() ?: return HostImageFetch(null, "算不出媒体目录")
+        }.getOrNull() ?: return HostImageFetch(null, "算不出媒体目录（pg=$accPath）")
 
         val since = System.currentTimeMillis() - 1_000
-        val triggered = withContext(Dispatchers.Main.immediate) {
+        val triggerIssue = withContext(Dispatchers.Main.immediate) {
             triggerImageDownload(nativeMedia, downType)
         }
         val dir = File(dirPath)
@@ -1958,10 +1970,13 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         WeLogger.i(
             TAG,
             "downloadImageByHost: dir=$dirPath, dirExists=${dir.isDirectory}, " +
-                    "rootExit=${root.isDirectory}, trigger=$triggered"
+                    "rootExit=${root.isDirectory}, trigger=$triggerIssue"
         )
-        if (!triggered) {
-            return HostImageFetch(null, "宿主没接受下载请求（dir=${dir.name}, exists=${dir.isDirectory}）")
+        if (triggerIssue != null) {
+            return HostImageFetch(
+                null,
+                "宿主没接受下载请求：$triggerIssue（dir=${dirPath.ifBlank { "空" }}）",
+            )
         }
 
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -2021,13 +2036,13 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             withContext(Dispatchers.Main.immediate) { triggerImageDownload(nativeMedia, 2) }
         }.onFailure {
             WeLogger.e(TAG, "triggerImageDownload on main failed", it)
-        }.getOrDefault(false)
+        }.getOrNull() ?: "ok"
         val thumbTriggered = if (bigPath == null) {
             runCatching {
                 withContext(Dispatchers.Main.immediate) { triggerImageDownload(nativeMedia, 1) }
-            }.getOrDefault(false)
+            }.getOrNull() ?: "ok"
         } else {
-            false
+            "skipped"
         }
         lastImageFetchStatus = "bigPath=${bigPath != null}, bigTrigger=$bigTriggered, " +
             "thumbPath=${thumbPathInit != null}, thumbTrigger=$thumbTriggered"
