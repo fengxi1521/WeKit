@@ -1883,29 +1883,68 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
      * 这里用动态代理造一个空实现, 所有方法返回默认值, 宿主按"未解码"正常收尾。
      * 宿主把类型改成抽象类时返回 null, 调用方据此跳过下载而不是继续传 null。
      */
+    /**
+     * addDownLoadSns 的第三参在 8.0.78 上是类 `mh4.s0` 而不是接口, 代理造不出来; 传 null 又会让
+     * 下载线程 (`xh4.f`) 回调进度时 NPE 闪退。这里先尝试 Unsafe 直接分配一个字段全零的实例,
+     * 不行再用参数最少的构造器造一个 (参数给默认值), 两者都失败才放弃。
+     */
     private fun createSnsDownloadCallback(): Any? {
         val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
-        if (!callbackType.isInterface) {
-            WeLogger.w(TAG, "addDownLoadSns callback is not an interface: $callbackType")
-            return null
+        if (callbackType.isInterface) {
+            return runCatching {
+                Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
+                    when (method.returnType) {
+                        Boolean::class.javaPrimitiveType -> false
+                        Int::class.javaPrimitiveType -> 0
+                        Long::class.javaPrimitiveType -> 0L
+                        Short::class.javaPrimitiveType -> 0.toShort()
+                        Byte::class.javaPrimitiveType -> 0.toByte()
+                        Char::class.javaPrimitiveType -> '\u0000'
+                        Float::class.javaPrimitiveType -> 0f
+                        Double::class.javaPrimitiveType -> 0.0
+                        else -> null
+                    }
+                }
+            }.onFailure {
+                WeLogger.e(TAG, "failed to create sns download callback proxy", it)
+            }.getOrNull()
+        }
+
+        allocateInstance(callbackType)?.let {
+            WeLogger.i(TAG, "sns download callback allocated via Unsafe: ${callbackType.name}")
+            return it
         }
         return runCatching {
-            Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
-                when (method.returnType) {
-                    Boolean::class.javaPrimitiveType -> false
-                    Int::class.javaPrimitiveType -> 0
-                    Long::class.javaPrimitiveType -> 0L
-                    Short::class.javaPrimitiveType -> 0.toShort()
-                    Byte::class.javaPrimitiveType -> 0.toByte()
-                    Char::class.javaPrimitiveType -> '\u0000'
-                    Float::class.javaPrimitiveType -> 0f
-                    Double::class.javaPrimitiveType -> 0.0
-                    else -> null
-                }
+            callbackType.constructors.minByOrNull { it.parameterCount }?.let { ctor ->
+                ctor.isAccessible = true
+                ctor.newInstance(*Array(ctor.parameterCount) { defaultValueFor(ctor.parameterTypes[it]) })
             }
         }.onFailure {
-            WeLogger.e(TAG, "failed to create sns download callback", it)
-        }.getOrNull()
+            WeLogger.w(TAG, "sns download callback ctor failed: ${callbackType.name}", it)
+        }.getOrNull()?.also {
+            WeLogger.i(TAG, "sns download callback built by constructor: ${callbackType.name}")
+        }
+    }
+
+    private fun allocateInstance(type: Class<*>): Any? = runCatching {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        unsafeClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, type)
+    }.onFailure {
+        WeLogger.w(TAG, "Unsafe allocateInstance failed: ${type.name}", it)
+    }.getOrNull()
+
+    private fun defaultValueFor(type: Class<*>): Any? = when {
+        type == Boolean::class.javaPrimitiveType -> false
+        type == Int::class.javaPrimitiveType -> 0
+        type == Long::class.javaPrimitiveType -> 0L
+        type == Short::class.javaPrimitiveType -> 0.toShort()
+        type == Byte::class.javaPrimitiveType -> 0.toByte()
+        type == Char::class.javaPrimitiveType -> '\u0000'
+        type == Float::class.javaPrimitiveType -> 0f
+        type == Double::class.javaPrimitiveType -> 0.0
+        type.isAssignableFrom(HostInfo.application.javaClass) -> HostInfo.application
+        else -> null
     }
 
     /** 返回 null 表示宿主接受了下载请求, 否则返回失败原因 (写进 AI 评论诊断)。 */
@@ -1918,7 +1957,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             // downType=2 才会选中原图 url (bd4.g, .../0) 并落地 snsb_; downType=1 选的是缩略图 url。
             val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
             val callback = createSnsDownloadCallback()
-                ?: return "回调不可代理（${callbackType.simpleName}, interface=${callbackType.isInterface}）"
+                ?: return "回调无法创建（${callbackType.simpleName}）"
             val ret = methodAddDownLoadSns.method.invoke(
                 manager, nativeMedia, downType, callback, timelineSourceScene
             )
