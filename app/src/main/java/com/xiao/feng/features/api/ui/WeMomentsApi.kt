@@ -397,6 +397,15 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             val intent = (thisObject as? Activity)?.intent ?: return@hookBefore
             injectPendingAlbumRepostText(intent, requireSnsUploadTarget = false)
         }
+        // 复用微信自己的下载回调: 我们造不出 mh4.s0 的实例 (伪造会让宿主下载线程闪退),
+        // 所以把它自己调用 addDownLoadSns 时传的那个实例扣下来。
+        methodAddDownLoadSns.method.hookBefore {
+            val callback = args.getOrNull(2) ?: return@hookBefore
+            if (hostSnsCallback == null) {
+                hostSnsCallback = callback
+                WeLogger.i(TAG, "captured host sns download callback: ${callback.javaClass.name}")
+            }
+        }
     }
 
     private fun injectPendingAlbumRepostText(intent: Intent, requireSnsUploadTarget: Boolean) {
@@ -1884,67 +1893,33 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
      * 宿主把类型改成抽象类时返回 null, 调用方据此跳过下载而不是继续传 null。
      */
     /**
-     * addDownLoadSns 的第三参在 8.0.78 上是类 `mh4.s0` 而不是接口, 代理造不出来; 传 null 又会让
-     * 下载线程 (`xh4.f`) 回调进度时 NPE 闪退。这里先尝试 Unsafe 直接分配一个字段全零的实例,
-     * 不行再用参数最少的构造器造一个 (参数给默认值), 两者都失败才放弃。
+     * addDownLoadSns 的第三参在 8.0.78 上是类 `mh4.s0` 而不是接口。伪造实例会让宿主下载线程
+     * (`n0.C` -> `j1.e`) 读到 null 的 List 直接闪退, 所以只能用**微信自己传进来的那个实例**:
+     * 我们在 onEnable 里挂住 addDownLoadSns, 微信自己下载朋友圈图片时把回调存下来复用。
      */
+    @Volatile
+    private var hostSnsCallback: Any? = null
+
     private fun createSnsDownloadCallback(): Any? {
         val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
-        if (callbackType.isInterface) {
-            return runCatching {
-                Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
-                    when (method.returnType) {
-                        Boolean::class.javaPrimitiveType -> false
-                        Int::class.javaPrimitiveType -> 0
-                        Long::class.javaPrimitiveType -> 0L
-                        Short::class.javaPrimitiveType -> 0.toShort()
-                        Byte::class.javaPrimitiveType -> 0.toByte()
-                        Char::class.javaPrimitiveType -> '\u0000'
-                        Float::class.javaPrimitiveType -> 0f
-                        Double::class.javaPrimitiveType -> 0.0
-                        else -> null
-                    }
-                }
-            }.onFailure {
-                WeLogger.e(TAG, "failed to create sns download callback proxy", it)
-            }.getOrNull()
-        }
-
-        allocateInstance(callbackType)?.let {
-            WeLogger.i(TAG, "sns download callback allocated via Unsafe: ${callbackType.name}")
-            return it
-        }
+        if (!callbackType.isInterface) return hostSnsCallback
         return runCatching {
-            callbackType.constructors.minByOrNull { it.parameterCount }?.let { ctor ->
-                ctor.isAccessible = true
-                ctor.newInstance(*Array(ctor.parameterCount) { defaultValueFor(ctor.parameterTypes[it]) })
+            Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
+                when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    Short::class.javaPrimitiveType -> 0.toShort()
+                    Byte::class.javaPrimitiveType -> 0.toByte()
+                    Char::class.javaPrimitiveType -> '\u0000'
+                    Float::class.javaPrimitiveType -> 0f
+                    Double::class.javaPrimitiveType -> 0.0
+                    else -> null
+                }
             }
         }.onFailure {
-            WeLogger.w(TAG, "sns download callback ctor failed: ${callbackType.name}", it)
-        }.getOrNull()?.also {
-            WeLogger.i(TAG, "sns download callback built by constructor: ${callbackType.name}")
-        }
-    }
-
-    private fun allocateInstance(type: Class<*>): Any? = runCatching {
-        val unsafeClass = Class.forName("sun.misc.Unsafe")
-        val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
-        unsafeClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, type)
-    }.onFailure {
-        WeLogger.w(TAG, "Unsafe allocateInstance failed: ${type.name}", it)
-    }.getOrNull()
-
-    private fun defaultValueFor(type: Class<*>): Any? = when {
-        type == Boolean::class.javaPrimitiveType -> false
-        type == Int::class.javaPrimitiveType -> 0
-        type == Long::class.javaPrimitiveType -> 0L
-        type == Short::class.javaPrimitiveType -> 0.toShort()
-        type == Byte::class.javaPrimitiveType -> 0.toByte()
-        type == Char::class.javaPrimitiveType -> '\u0000'
-        type == Float::class.javaPrimitiveType -> 0f
-        type == Double::class.javaPrimitiveType -> 0.0
-        type.isAssignableFrom(HostInfo.application.javaClass) -> HostInfo.application
-        else -> null
+            WeLogger.e(TAG, "failed to create sns download callback proxy", it)
+        }.getOrNull() ?: hostSnsCallback
     }
 
     /** 返回 null 表示宿主接受了下载请求, 否则返回失败原因 (写进 AI 评论诊断)。 */
@@ -1957,7 +1932,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             // downType=2 才会选中原图 url (bd4.g, .../0) 并落地 snsb_; downType=1 选的是缩略图 url。
             val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
             val callback = createSnsDownloadCallback()
-                ?: return "回调无法创建（${callbackType.simpleName}）"
+                ?: return "还没抓到宿主的下载回调（${callbackType.simpleName}），先刷一下朋友圈再试"
             val ret = methodAddDownLoadSns.method.invoke(
                 manager, nativeMedia, downType, callback, timelineSourceScene
             )
@@ -2000,12 +1975,19 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             WeLogger.w(TAG, "downloadImageByHost: media dir unavailable", it)
         }.getOrNull() ?: return HostImageFetch(null, "算不出媒体目录（pg=$accPath）")
 
+        val dir = File(dirPath)
+        val root = dir.parentFile ?: dir
+
+        // 朋友圈列表里刷到过的帖子, 微信早就把图下到这个目录了, 直接用现成的, 不必再触发下载。
+        newestImageIn(dir)?.let {
+            WeLogger.i(TAG, "downloadImageByHost: cached ${it.name} (${it.length()} bytes)")
+            return HostImageFetch(it.absolutePath, "缓存目录已有 ${it.name}")
+        }
+
         val since = System.currentTimeMillis() - 1_000
         val triggerIssue = withContext(Dispatchers.Main.immediate) {
             triggerImageDownload(nativeMedia, downType)
         }
-        val dir = File(dirPath)
-        val root = dir.parentFile ?: dir
         WeLogger.i(
             TAG,
             "downloadImageByHost: dir=$dirPath, dirExists=${dir.isDirectory}, " +
@@ -2019,14 +2001,9 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
 
         val deadline = System.currentTimeMillis() + timeoutMs
-        var newestCount = 0
         while (System.currentTimeMillis() < deadline) {
             delay(400)
-            val candidates = (dir.listFiles()?.toList().orEmpty() + root.listFiles()?.toList().orEmpty())
-                .filter { it.isFile && it.length() > 4_096 && it.lastModified() >= since }
-                .filter { it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) }
-            newestCount = maxOf(newestCount, candidates.size)
-            val hit = candidates.maxByOrNull { it.lastModified() }
+            val hit = newestImageIn(dir, since) ?: newestImageIn(root, since)
             if (hit != null) {
                 WeLogger.i(TAG, "downloadImageByHost: got ${hit.name} (${hit.length()} bytes)")
                 return HostImageFetch(hit.absolutePath, "宿主已下载 ${hit.name}")
@@ -2035,9 +2012,15 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         WeLogger.w(TAG, "downloadImageByHost: no new file in $dirPath within ${timeoutMs}ms")
         return HostImageFetch(
             null,
-            "宿主下载超时（dir 存在=${dir.isDirectory}, 新文件=$newestCount）",
+            "宿主下载超时（dir 存在=${dir.isDirectory}, 文件数=${dir.listFiles()?.size ?: 0}）",
         )
     }
+
+    /** 目录里最新的可用图片; [since] 为 0 表示不看修改时间。 */
+    private fun newestImageIn(dir: File, since: Long = 0L): File? = dir.listFiles()
+        ?.filter { it.isFile && it.length() > 4_096 && it.lastModified() >= since }
+        ?.filter { it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) }
+        ?.maxByOrNull { it.lastModified() }
 
     suspend fun ensureImageCached(
         media: TimelineObjectProto.MediaObjProto,
