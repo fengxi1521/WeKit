@@ -6,7 +6,12 @@ import com.xiao.feng.featurepoints.dsl.dexClass
 import com.xiao.feng.featurepoints.dsl.dexConstructor
 import com.xiao.feng.features.core.ApiFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.utils.HookParam
 import com.xiao.feng.utils.WeLogger
+import com.xiao.feng.utils.hookBeforeDirectly
+import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 微信礼物 (ECS gift) 的静默领取服务。
@@ -27,6 +32,9 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     private val classGiftServiceImpl by dexClass()
     private val ctorGiftTask by dexConstructor()
 
+    private val instrumented = AtomicBoolean(false)
+    private val callCounter = AtomicInteger()
+
     /**
      * 执行一次静默领取。调用方需要传入宿主自己的消息对象 (与 `MsgInfoStorage.insertMessage`
      * 的入参同一个实例)。
@@ -36,6 +44,7 @@ object WeGiftApi : ApiFeature(), IResolveDex {
      * 其余参数补默认值, 而不是死认表里那一个签名。
      */
     fun grab(msgInfo: Any): Boolean = try {
+        instrument()
         val service = resolveService()
         val taskClass = ctorGiftTask.constructor.declaringClass
         val ctor = taskClass.constructors.firstOrNull { candidate ->
@@ -73,6 +82,43 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     } catch (e: Throwable) {
         WeLogger.e(TAG, "failed to run gift task", e)
         false
+    }
+
+    /**
+     * 诊断: 把礼物服务的接口/实现方法签名和实际调用打到日志里。
+     * 「礼物抽奖」不是 `i20.j1` 那个领取任务能完成的, 宿主一定还有一个单独的抽奖入口;
+     * 手动点一次抽奖就能从调用日志里看到是哪个方法、带什么参数, 之后再自动复刻。
+     */
+    private fun instrument() {
+        if (!instrumented.compareAndSet(false, true)) return
+        runCatching {
+            val iface = classGiftService.clazz
+            val impl = classGiftServiceImpl.clazz
+            WeLogger.i(TAG, "gift iface ${iface.simpleName}: ${describe(iface.declaredMethods)}")
+            WeLogger.i(TAG, "gift impl ${impl.simpleName}: ${describe(impl.declaredMethods)}")
+            impl.declaredMethods.forEach { method ->
+                runCatching {
+                    method.hookBeforeDirectly { param -> logCall(method, param) }
+                }.onFailure { WeLogger.w(TAG, "cannot hook ${method.name}", it) }
+            }
+        }.onFailure { WeLogger.w(TAG, "failed to instrument gift service", it) }
+    }
+
+    private fun describe(methods: Array<Method>): String = methods.joinToString(" | ") { method ->
+        method.name + method.parameterTypes.joinToString(",", "(", ")") { it.simpleName } +
+                ":" + method.returnType.simpleName
+    }
+
+    private fun logCall(method: Method, param: HookParam) {
+        if (callCounter.incrementAndGet() > 400) return
+        val argsText = param.args.joinToString(", ") { value ->
+            when (value) {
+                null -> "null"
+                is String -> if (value.length > 64) value.take(64) + "…" else value
+                else -> value.javaClass.simpleName
+            }
+        }
+        WeLogger.i(TAG, "gift service call ${method.name}($argsText)")
     }
 
     private fun defaultValueFor(type: Class<*>): Any? = when {
