@@ -30,21 +30,79 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     /**
      * 执行一次静默领取。调用方需要传入宿主自己的消息对象 (与 `MsgInfoStorage.insertMessage`
      * 的入参同一个实例)。
+     *
+     * 任务构造器在不同分支上参数不一样 (8.0.78 是 `i20.j1(i20.k1, e9)`, 别的版本多带一个场景
+     * 参数), 所以这里按「第 1 个参数吃得下 service、第 2 个吃得下 msgInfo」在运行时挑构造器,
+     * 其余参数补默认值, 而不是死认表里那一个签名。
      */
-    fun grab(msgInfo: Any): Boolean {
-        return try {
-            val service = resolveService()
-            WeLogger.i(TAG, "gift task service=${service.javaClass.name}")
-            (ctorGiftTask.newInstance(service, msgInfo) as Runnable).run()
-            true
-        } catch (e: Throwable) {
-            WeLogger.e(TAG, "failed to run gift task", e)
-            false
+    fun grab(msgInfo: Any): Boolean = try {
+        val service = resolveService()
+        val taskClass = ctorGiftTask.constructor.declaringClass
+        val ctor = taskClass.constructors.firstOrNull { candidate ->
+            candidate.parameterCount >= 2 &&
+                candidate.parameterTypes[0].isInstance(service) &&
+                candidate.parameterTypes[1].isInstance(msgInfo)
         }
+        if (ctor == null) {
+            WeLogger.e(
+                TAG,
+                "no gift task constructor accepts service=${service.javaClass.name} + " +
+                        "msg=${msgInfo.javaClass.name}, ctors=" +
+                        taskClass.constructors.joinToString(" | ") { c ->
+                            c.parameterTypes.joinToString(",", "(", ")") { it.simpleName }
+                        },
+            )
+            false
+        } else {
+            ctor.isAccessible = true
+            val arguments = Array(ctor.parameterCount) { index ->
+                when (index) {
+                    0 -> service
+                    1 -> msgInfo
+                    else -> defaultValueFor(ctor.parameterTypes[index])
+                }
+            }
+            WeLogger.i(
+                TAG,
+                "gift task service=${service.javaClass.name}, " +
+                        "ctor=${ctor.parameterTypes.joinToString(",") { it.simpleName }}",
+            )
+            (ctor.newInstance(*arguments) as Runnable).run()
+            true
+        }
+    } catch (e: Throwable) {
+        WeLogger.e(TAG, "failed to run gift task", e)
+        false
     }
 
-    // 服务容器按接口注册; 个别分支会按实现类注册, 两个都试一次。
-    private fun resolveService(): Any =
-        runCatching { WeServiceApi.getServiceByClass(classGiftService.clazz) }
-            .getOrElse { WeServiceApi.getServiceByClass(classGiftServiceImpl.clazz) }
+    private fun defaultValueFor(type: Class<*>): Any? = when {
+        type == Boolean::class.javaPrimitiveType -> false
+        type == Int::class.javaPrimitiveType -> 0
+        type == Long::class.javaPrimitiveType -> 0L
+        type == Short::class.javaPrimitiveType -> 0.toShort()
+        type == Byte::class.javaPrimitiveType -> 0.toByte()
+        type == Char::class.javaPrimitiveType -> '\u0000'
+        type == Float::class.javaPrimitiveType -> 0f
+        type == Double::class.javaPrimitiveType -> 0.0
+        else -> null
+    }
+
+    // 服务容器按接口注册; 实现类要走 MMKernel.getServiceImpl, 两条路都试一次。
+    private fun resolveService(): Any {
+        val attempts = listOf(
+            "service(${classGiftService.clazz.simpleName})" to
+                    { WeServiceApi.getServiceByClass(classGiftService.clazz) },
+            "impl(${classGiftServiceImpl.clazz.simpleName})" to
+                    { WeServiceApi.getServiceImplByClass(classGiftServiceImpl.clazz) },
+            "service(${classGiftServiceImpl.clazz.simpleName})" to
+                    { WeServiceApi.getServiceByClass(classGiftServiceImpl.clazz) },
+        )
+        val failures = mutableListOf<String>()
+        for ((label, resolve) in attempts) {
+            runCatching(resolve).onSuccess { return it }
+                .onFailure { failures += "$label: ${it.javaClass.simpleName} ${it.message}" }
+        }
+        WeLogger.e(TAG, "no gift service resolved: $failures")
+        error("gift service unavailable")
+    }
 }
