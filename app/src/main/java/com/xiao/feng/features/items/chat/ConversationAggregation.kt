@@ -948,13 +948,17 @@ object ConversationAggregation : ClickableFeature(),
                             ),
                         )
                     }
-                    // 归拢内的普通对话也能设「置顶优先级」, 和首页长按菜单读写同一份数据。
-                    if (!childFolder && SuperConversationPinning.isEnabled) {
+                    // 归拢内的普通对话直接置顶 (走宿主自己的 rconversation flag): 优先级排序只在
+                    // 首页 MVVM 列表生效, 归拢容器按 flag 排, 靠优先级会被新消息顶下去。
+                    if (!childFolder) {
                         menu.add(
                             0,
                             PIN_PRIORITY_MENU_ID,
                             REMOVE_FROM_FOLDER_MENU_ORDER,
-                            localizedChatString(R.string.chat_pinning_set_priority),
+                            localizedChatString(
+                                if (WeConversationApi.isPinned(talker)) R.string.chat_conversation_unpin
+                                else R.string.chat_conversation_pin
+                            ),
                         )
                     }
                     menu.add(
@@ -985,8 +989,12 @@ object ConversationAggregation : ClickableFeature(),
                         return@newProxyInstance null
                     }
                     if (menuItem?.itemId == PIN_PRIORITY_MENU_ID) {
-                        runCatching { SuperConversationPinning.promptPriority(anchor.context, talker) }
-                            .onFailure { WeLogger.e(TAG, "failed to open pin priority dialog", it) }
+                        runCatching {
+                            val pinned = WeConversationApi.isPinned(talker)
+                            WeConversationApi.setPinned(talker, !pinned)
+                            WeConversationApi.reloadConversations()
+                            WeLogger.i(TAG, "folder conversation ${if (pinned) "unpinned" else "pinned"}: $talker")
+                        }.onFailure { WeLogger.e(TAG, "failed to toggle pin in folder", it) }
                         return@newProxyInstance null
                     }
                     if (menuItem?.itemId == MOVE_TO_FOLDER_MENU_ID) {

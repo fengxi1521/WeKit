@@ -2001,15 +2001,21 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
 
         val deadline = System.currentTimeMillis() + timeoutMs
+        // 宿主接受了下载请求, 但落盘目录不一定等于 getMediaFilePath 算出来的那个 (实测文件不会
+        // 出现在 dir 下), 所以在整个 sns 目录树里递归找刚写入的图片。
+        val snsRoot = generateSequence(dir) { it.parentFile }
+            .firstOrNull { it.name == "sns" } ?: root
         while (System.currentTimeMillis() < deadline) {
-            delay(400)
-            val hit = newestImageIn(dir, since) ?: newestImageIn(root, since)
+            delay(1_000)
+            val hit = newestImageIn(dir, since)
+                ?: newestImageIn(root, since)
+                ?: newestImageUnder(snsRoot, since)
             if (hit != null) {
-                WeLogger.i(TAG, "downloadImageByHost: got ${hit.name} (${hit.length()} bytes)")
+                WeLogger.i(TAG, "downloadImageByHost: got ${hit.absolutePath} (${hit.length()} bytes)")
                 return HostImageFetch(hit.absolutePath, "宿主已下载 ${hit.name}")
             }
         }
-        WeLogger.w(TAG, "downloadImageByHost: no new file in $dirPath within ${timeoutMs}ms")
+        WeLogger.w(TAG, "downloadImageByHost: no new file under $snsRoot within ${timeoutMs}ms")
         return HostImageFetch(
             null,
             "宿主下载超时（dir 存在=${dir.isDirectory}, 文件数=${dir.listFiles()?.size ?: 0}）",
@@ -2021,6 +2027,16 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         ?.filter { it.isFile && it.length() > 4_096 && it.lastModified() >= since }
         ?.filter { it.name.endsWith(".jpg", true) || it.name.endsWith(".png", true) }
         ?.maxByOrNull { it.lastModified() }
+
+    private fun newestImageUnder(root: File, since: Long, depth: Int = 3): File? {
+        if (depth < 0 || !root.isDirectory) return null
+        newestImageIn(root, since)?.let { return it }
+        return root.listFiles()
+            ?.asSequence()
+            ?.filter { it.isDirectory }
+            ?.mapNotNull { newestImageUnder(it, since, depth - 1) }
+            ?.maxByOrNull { it.lastModified() }
+    }
 
     suspend fun ensureImageCached(
         media: TimelineObjectProto.MediaObjProto,
