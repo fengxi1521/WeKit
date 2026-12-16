@@ -58,7 +58,9 @@ object AutoCommentMoments : AutoMomentsBase() {
     override val TAG = "AutoCommentMoments"
 
     private const val RETRY_INTERVAL_MS = 30_000L
-    private const val MAX_HANDLED_IDS = 500
+    // 去重池要能装下保留期内所有处理过的帖子: 池子满了会随机淘汰旧记录, 被淘汰的帖子下一轮
+    // 又会被当成新帖再评论一次 (就是"同一帖被评论十几遍"的来源)。
+    private const val MAX_HANDLED_IDS = 5_000
     private const val MAX_AI_COMMENT_META = 200
     private const val MAX_AI_TEXTS_PER_POST = 20
     private const val CACHE_CLEANUP_INTERVAL_MS = 60L * 60_000L
@@ -529,6 +531,13 @@ object AutoCommentMoments : AutoMomentsBase() {
                     success = true, sent = false, message = "already handled",
                 )
             }
+            // 排队等延迟的这段时间里可能已经发过一条 (多入口并发), 发送前再核对一次评论表。
+            if (snsId != null && hasOwnComment(snsId)) {
+                rememberHandled(handledKey, postKey)
+                return@sendWithDelay WeMomentsApi.ActionResult(
+                    success = true, sent = false, message = "already commented",
+                )
+            }
             if (WeMomentsApi.isDeleted(snsInfo)) {
                 return@sendWithDelay WeMomentsApi.ActionResult(
                     success = true, sent = false, message = "deleted/recalled",
@@ -613,8 +622,13 @@ object AutoCommentMoments : AutoMomentsBase() {
                 iterator.remove()
             }
         }
-        savedHandledIds = handledSnsIds.toSet()
-        savedHandledAt = DefaultJson.encodeToString(handledAt.toMap())
+        // 与已持久化的记录取并集: 进程刚启动时 KvStore 可能还没就绪 (读出来是空集), 直接覆盖
+        // 会把历史记录清空, 于是重启后把所有旧帖再评论一遍。
+        savedHandledIds = savedHandledIds + handledSnsIds
+        savedHandledAt = DefaultJson.encodeToString(
+            runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedHandledAt) }
+                .getOrDefault(emptyMap()) + handledAt.toMap()
+        )
     }
 
     /**
