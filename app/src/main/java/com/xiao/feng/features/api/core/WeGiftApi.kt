@@ -95,11 +95,16 @@ object WeGiftApi : ApiFeature(), IResolveDex {
             val iface = classGiftService.clazz
             val impl = classGiftServiceImpl.clazz
             WeLogger.i(TAG, "gift iface ${iface.simpleName}: ${describe(iface.declaredMethods)}")
-            WeLogger.i(TAG, "gift impl ${impl.simpleName}: ${describe(impl.declaredMethods)}")
-            impl.declaredMethods.forEach { method ->
-                runCatching {
-                    method.hookBeforeDirectly { logCall(method, this) }
-                }.onFailure { WeLogger.w(TAG, "cannot hook ${method.name}", it) }
+            // 抽奖入口可能定义在父类里 (declaredMethods 看不到), 所以整条继承链都挂上。
+            var clazz: Class<*>? = impl
+            while (clazz != null && clazz != Any::class.java) {
+                WeLogger.i(TAG, "gift impl ${clazz.simpleName}: ${describe(clazz.declaredMethods)}")
+                clazz.declaredMethods.forEach { method ->
+                    runCatching {
+                        method.hookBeforeDirectly { logCall(method, this) }
+                    }.onFailure { WeLogger.w(TAG, "cannot hook ${method.name}", it) }
+                }
+                clazz = clazz.superclass
             }
         }.onFailure { WeLogger.w(TAG, "failed to instrument gift service", it) }
     }
@@ -110,7 +115,7 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     }
 
     private fun logCall(method: Method, param: HookParam) {
-        if (callCounter.incrementAndGet() > 400) return
+        if (callCounter.incrementAndGet() > 800) return
         val argsText = param.args.joinToString(", ") { value ->
             when (value) {
                 null -> "null"
