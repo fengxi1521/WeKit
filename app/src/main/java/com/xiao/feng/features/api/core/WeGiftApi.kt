@@ -98,7 +98,7 @@ object WeGiftApi : ApiFeature(), IResolveDex {
             WeLogger.i(TAG, "gift impl ${impl.simpleName}: ${describe(impl.declaredMethods)}")
             impl.declaredMethods.forEach { method ->
                 runCatching {
-                    method.hookBeforeDirectly { param -> logCall(method, param) }
+                    method.hookBeforeDirectly { logCall(method, this) }
                 }.onFailure { WeLogger.w(TAG, "cannot hook ${method.name}", it) }
             }
         }.onFailure { WeLogger.w(TAG, "failed to instrument gift service", it) }
