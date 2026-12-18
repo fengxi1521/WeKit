@@ -69,6 +69,8 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@nightly
         with:
+          # 固定 nightly: 滚动的 nightly 会让 jni 0.22.x 编译失败 (E0478/E0311/E0309)
+          toolchain: nightly-2026-12-16
           targets: aarch64-linux-android
 
       - name: Install Android NDK
@@ -251,6 +253,8 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@nightly
         with:
+          # 固定 nightly: 滚动的 nightly 会让 jni 0.22.x 编译失败 (E0478/E0311/E0309)
+          toolchain: nightly-2026-12-16
           targets: aarch64-linux-android
 
       - name: Set up uv
