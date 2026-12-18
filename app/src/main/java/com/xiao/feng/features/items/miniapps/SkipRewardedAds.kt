@@ -2,6 +2,7 @@ package com.xiao.feng.features.items.miniapps
 
 import dev.ujhhgtg.reflekt.reflekt
 import dev.ujhhgtg.reflekt.utils.toClass
+import dev.ujhhgtg.reflekt.utils.toClassOrNull
 import com.xiao.feng.R
 import com.xiao.feng.featurepoints.abc.IResolveDex
 import com.xiao.feng.featurepoints.dsl.dexMethod
@@ -43,6 +44,14 @@ import java.util.concurrent.atomic.AtomicLong
  *   - VerifyAdRewardEligibility 请求上下文 -> 发请求助手 (marker 用, 可缺失);
  *   - .mb=new / .mbId -> MB 通道实例字段存在性。
  * 任一核心结构缺失时明确打 WeLogger.w 报告, 不注入半成品补丁。
+ *
+ * 除 JS 注入外, 广告结果还会由 JS 经 bridge 上报, 这条链路与混淆的 SDK bundle 无关, 因此
+ * 同时接管 (做法同 BiliAdSkip 的微信侧实现):
+ *   - mbAd_MbRewardAd_OnClose          -> data.isEnded / isRewarded 强制 true
+ *   - mbAd_MbRewardAd_UpdateVideoState -> videoState.isEnded / isRewarded 强制 true
+ *   - onVideoTimeUpdate                -> position / duration 直接跳到片尾
+ *   - invokeCallbackHandler            -> private_openChannelsLive.rewardedDuration 拉满
+ *   - AppBrandInitConfigWC 下发的 directGameInfo.fromInfo.rewardedTime -> 1 (直玩)
  */
 object SkipRewardedAds : SwitchFeature(), IResolveDex {
 
@@ -55,6 +64,14 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
     private const val SESSION_WINDOW_MS = 30_000L
     private const val SKIP_DELAY_MS = 200
     private const val DUMP_SDK_FILES = false
+
+    /** 直播广告回调里上报的「已观看时长」目标值 (秒)。 */
+    private const val LIVE_DURATION_TARGET = "999999"
+
+    private val LIVE_REWARDED_DURATION = Regex("""("rewardedDuration"\s*:\s*)\d+""")
+
+    /** 直玩广告配置里的倒计时字段 (秒)。 */
+    private val REWARDED_TIME = Regex("""("rewardedTime"\s*:\s*)-?\d+""")
 
     private val AD_EVENT_MARKERS = listOf("ad", "video", "reward", "close", "ended", "endpage")
 
@@ -139,26 +156,40 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
             }
         }
 
-        // 4) bridge 事件日志: mbAd_* 全家 + 广告会话窗口, 观察完整 MB 流程。
+        // 4) bridge 事件: 广告结果由 JS 通过 subscribeHandler 上报, 直接改写奖励字段。
+        // 这条链路不依赖混淆过的 SDK bundle, 是 8.0.78 上最直接的发奖路径。
         // 同时接管视频激励广告: 广告页通过 onVideoTimeUpdate 上报播放进度, 直接把它改到
-        // 片尾 (position=60 / duration=1), 宿主就会判定播放完成并发放奖励。这条链路不依赖
-        // 混淆过的 SDK bundle, 是 8.0.78 上仍然有效的方式。
-        val bindingClass = "com.tencent.mm.appbrand.commonjni.AppBrandJsBridgeBinding".toClass()
-        bindingClass.reflekt().firstMethod { name = "subscribeHandler" }.hookBefore {
+        // 片尾 (position=60 / duration=1), 宿主就会判定播放完成并发放奖励。
+        val binding = "com.tencent.mm.appbrand.commonjni.AppBrandJsBridgeBinding".toClass().reflekt()
+        binding.firstMethod { name = "subscribeHandler" }.hookBefore {
             val type = args[0] as String
-            if (type == "onVideoTimeUpdate") {
-                val payload = args[1] as? String
-                if (payload != null) {
-                    val json = runCatching { JSONObject(payload) }.getOrNull()
-                    if (json != null) {
-                        json.put("position", 60)
-                        json.put("duration", 1)
-                        args[1] = json.toString()
-                        WeLogger.i(TAG, "rewrote video ad progress data=${json.toString().take(200)}")
-                    }
+            val raw = args[1] as? String ?: ""
+            when (type) {
+                // 视频激励广告关闭: 没看完也按「已看完 + 已发奖」处理。
+                "mbAd_MbRewardAd_OnClose" -> {
+                    val json = JSONObject(args[1] as String)
+                    (json.optJSONObject("data") ?: json).put("isEnded", true).put("isRewarded", true)
+                    args[1] = json.toString()
+                    WeLogger.i(TAG, "videoad OnClose -> isEnded/isRewarded=true raw=${raw.take(300)}")
+                }
+
+                // 视频状态更新 (recreate / 兜底路径): 强制 videoState 为已发奖。
+                "mbAd_MbRewardAd_UpdateVideoState" -> {
+                    val json = JSONObject(args[1] as String)
+                    (json.optJSONObject("videoState") ?: json).put("isRewarded", true).put("isEnded", true)
+                    args[1] = json.toString()
+                    WeLogger.i(TAG, "videoad UpdateVideoState -> isRewarded=true raw=${raw.take(300)}")
+                }
+
+                // 广告页上报播放进度, 直接跳到片尾。
+                "onVideoTimeUpdate" -> {
+                    val json = JSONObject(args[1] as String)
+                    json.put("position", 60).put("duration", 1)
+                    args[1] = json.toString()
+                    WeLogger.i(TAG, "rewrote video ad progress data=${json.toString().take(200)}")
                 }
             }
-            val data = (args[1] as? String).orEmpty()
+
             val now = System.currentTimeMillis()
             val looksAd = type.startsWith("mbAd_") ||
                 AD_EVENT_MARKERS.any { type.contains(it, ignoreCase = true) }
@@ -167,9 +198,67 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
                 adEventSessionUntil.set(now + SESSION_WINDOW_MS)
             }
             if (looksAd || inSession) {
-                WeLogger.i(TAG, "bridge event type=$type data=${data.take(500)}")
+                WeLogger.i(TAG, "bridge event type=$type data=${raw.take(500)}")
             }
         }
+
+        // 5) 视频号直播广告: JS 回调里带 private_openChannelsLive 且声明观看时长时, 把时长拉满。
+        val callbackHandler = binding.firstMethodOrNull { name = "invokeCallbackHandler" }
+        if (callbackHandler == null) {
+            WeLogger.w(TAG, "invokeCallbackHandler 缺失, 直播广告观看时长无法处理")
+        } else {
+            callbackHandler.hookBefore {
+                args.forEachIndexed { index, arg ->
+                    if (arg !is String || !arg.contains("private_openChannelsLive")) return@forEachIndexed
+                    val patched = LIVE_REWARDED_DURATION.replace(arg) {
+                        it.groupValues[1] + LIVE_DURATION_TARGET
+                    }
+                    if (patched != arg) {
+                        args[index] = patched
+                        WeLogger.i(TAG, "live callback rewardedDuration -> $LIVE_DURATION_TARGET")
+                    }
+                }
+            }
+        }
+
+        // 6) 直玩 (DirectGame) 广告: 倒计时来自 referrer.privateExtraData.directGameInfo.fromInfo
+        // .rewardedTime, 随 AppBrandInitConfigWC 下发。承载字段名是混淆名且逐版本变化, 因此按结构
+        // 在实例字段里找含 directGameInfo 的 JSON 字符串改写, 不写死字段名。
+        val initConfigClass = "com.tencent.mm.plugin.appbrand.config.AppBrandInitConfigWC".toClassOrNull()
+        if (initConfigClass == null) {
+            WeLogger.w(TAG, "AppBrandInitConfigWC 缺失, 直玩广告时长无法处理")
+        } else {
+            initConfigClass.reflekt().constructors().forEach { constructor ->
+                constructor.hookAfter {
+                    val patched = patchDirectGameRewardedTime(thisObject as Any, 2)
+                    if (patched > 0) {
+                        WeLogger.i(TAG, "direct game rewardedTime -> 1 (fields=$patched)")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 把 [root] 及其一层嵌套对象里含 `directGameInfo` 的 JSON 字符串中的 `rewardedTime` 改成 1 秒,
+     * 返回被改写的字段数。
+     */
+    private fun patchDirectGameRewardedTime(root: Any, depth: Int): Int {
+        var patched = 0
+        root.reflekt().fields { superclass() }.forEach { field ->
+            val value = field.get()
+            if (value is String) {
+                if (!value.contains("directGameInfo")) return@forEach
+                val next = REWARDED_TIME.replace(value) { it.groupValues[1] + "1" }
+                if (next != value) {
+                    field.set(next)
+                    patched++
+                }
+            } else if (depth > 1 && value != null && !field.type.isPrimitive) {
+                patched += patchDirectGameRewardedTime(value, depth - 1)
+            }
+        }
+        return patched
     }
 
     private fun dumpSdkFile(path: String, content: String) {

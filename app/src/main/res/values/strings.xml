@@ -1057,7 +1057,7 @@
     <string name="feature_remove_video_ads_name">Remove video ads</string>
     <string name="feature_remove_video_ads_description">Skip Mini App video ads</string>
     <string name="feature_skip_rewarded_ads_name">Skip rewarded ads</string>
-    <string name="feature_skip_rewarded_ads_description">Skip Mini App rewarded ads: After the ad is displayed, it will be deemed to have been viewed and rewards will be issued</string>
+    <string name="feature_skip_rewarded_ads_description">Skip Mini App rewarded ads: Video, playable and direct-play ads count as watched with rewards granted as soon as they are displayed</string>
     <string name="feature_skip_splash_name">Skip startup screen</string>
     <string name="feature_skip_splash_description">Skip the Mini App startup page and remove ads in disguise (experimental)</string>
     <string name="feature_spoof_host_version_name">Spoof host version</string>

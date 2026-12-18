@@ -1019,7 +1019,7 @@
     <string name="feature_remove_video_ads_name">移除视频广告</string>
     <string name="feature_remove_video_ads_description">跳过小程序视频广告</string>
     <string name="feature_skip_rewarded_ads_name">跳过激励广告</string>
-    <string name="feature_skip_rewarded_ads_description">跳过小程序激励广告: 广告展示后立即视为看完并发放奖励</string>
+    <string name="feature_skip_rewarded_ads_description">跳过小程序激励广告: 视频、试玩与直玩广告展示后立即视为看完并发放奖励</string>
     <string name="feature_skip_splash_name">跳过启动页面</string>
     <string name="feature_skip_splash_description">跳过小程序启动页面, 变相去广告 (实验性)</string>
     <string name="feature_spoof_host_version_name">伪装宿主版本</string>

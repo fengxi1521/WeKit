@@ -991,7 +991,7 @@
     <string name="feature_remove_video_ads_name">移除視頻廣告</string>
     <string name="feature_remove_video_ads_description">跳過小程序視頻廣告</string>
     <string name="feature_skip_rewarded_ads_name">跳過激勵廣告</string>
-    <string name="feature_skip_rewarded_ads_description">跳過小程序激勵廣告: 廣告展示後立即視爲看完併發放獎勵</string>
+    <string name="feature_skip_rewarded_ads_description">跳過小程序激勵廣告: 視頻、試玩與直玩廣告展示後立即視爲看完併發放獎勵</string>
     <string name="feature_skip_splash_name">跳過啓動頁面</string>
     <string name="feature_skip_splash_description">跳過小程序啓動頁面, 變相去廣告 (實驗性)</string>
     <string name="feature_spoof_host_version_name">僞裝宿主版本</string>
