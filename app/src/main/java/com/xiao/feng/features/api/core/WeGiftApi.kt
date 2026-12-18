@@ -86,8 +86,10 @@ object WeGiftApi : ApiFeature(), IResolveDex {
 
     /**
      * 诊断: 把礼物服务的接口/实现方法签名和实际调用打到日志里。
-     * 「礼物抽奖」不是 `i20.j1` 那个领取任务能完成的, 宿主一定还有一个单独的抽奖入口;
-     * 手动点一次抽奖就能从调用日志里看到是哪个方法、带什么参数, 之后再自动复刻。
+     * 8.0.78 dex 已确认礼物服务 (i20.k1) 里没有抽奖方法, mmec_* 也没有抽奖 CGI: 卡片上的抽奖是
+     * `zj` (startEcsGiftLogic) 读服务端下发的 jumpInfo 后由 `vj` (openEcsGiftReceivePage) 打开
+     * 领取页完成。手动点一次抽奖卡片, 从调用日志里就能看到 zj/vj 的完整 Map 参数, 再决定是改
+     * jumpInfo 直接落地, 还是只能到页面 (H5 / 半屏小程序) 里处理。
      */
     private fun instrument() {
         if (!instrumented.compareAndSet(false, true)) return
@@ -116,14 +118,21 @@ object WeGiftApi : ApiFeature(), IResolveDex {
 
     private fun logCall(method: Method, param: HookParam) {
         if (callCounter.incrementAndGet() > 800) return
-        val argsText = param.args.joinToString(", ") { value ->
-            when (value) {
-                null -> "null"
-                is String -> if (value.length > 64) value.take(64) + "…" else value
-                else -> value.javaClass.simpleName
-            }
-        }
+        val argsText = param.args.joinToString(", ") { describeArg(it) }
         WeLogger.i(TAG, "gift service call ${method.name}($argsText)")
+    }
+
+    /**
+     * 参数摘要。抽奖/领取入口的关键信息全在 `Map` 参数里 (`jumpInfo`、`giftTakeMethod`、
+     * `orderId` 等), 所以 Map 展开成 k=v, 字符串放宽到 2000 字, 便于直接看清服务端下发的跳转数据。
+     */
+    private fun describeArg(value: Any?): String = when (value) {
+        null -> "null"
+        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (key, item) ->
+            "$key=" + (item?.let { describeArg(it) } ?: "null")
+        }
+        is String -> if (value.length > 2000) value.take(2000) + "…" else value
+        else -> value.javaClass.simpleName
     }
 
     private fun defaultValueFor(type: Class<*>): Any? = when {
