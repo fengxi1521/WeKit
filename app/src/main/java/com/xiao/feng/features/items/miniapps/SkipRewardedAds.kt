@@ -52,6 +52,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   - onVideoTimeUpdate                -> position / duration 直接跳到片尾
  *   - invokeCallbackHandler            -> private_openChannelsLive.rewardedDuration 拉满
  *   - AppBrandInitConfigWC 下发的 directGameInfo.fromInfo.rewardedTime -> 1 (直玩)
+ * 其中 mbAd_* 事件名与 directGameInfo / rewardedTime 都是 JS SDK 侧产出的键 (8.0.78 的 dex 字符串
+ * 池里没有对应字面量), 只能靠运行时日志核实是否命中; Java 侧只保证 bridge 类与方法签名正确。
  */
 object SkipRewardedAds : SwitchFeature(), IResolveDex {
 
@@ -203,11 +205,13 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
         }
 
         // 5) 视频号直播广告: JS 回调里带 private_openChannelsLive 且声明观看时长时, 把时长拉满。
-        val callbackHandler = binding.firstMethodOrNull { name = "invokeCallbackHandler" }
-        if (callbackHandler == null) {
+        // 8.0.78 的 invokeCallbackHandler 有 (int,String) 和 (int,String,String) 两个重载, 都要挂。
+        val callbackHandlers = binding.methods { name = "invokeCallbackHandler" }
+        if (callbackHandlers.isEmpty()) {
             WeLogger.w(TAG, "invokeCallbackHandler 缺失, 直播广告观看时长无法处理")
-        } else {
-            callbackHandler.hookBefore {
+        }
+        callbackHandlers.forEach { method ->
+            method.hookBefore {
                 args.forEachIndexed { index, arg ->
                     if (arg !is String || !arg.contains("private_openChannelsLive")) return@forEachIndexed
                     val patched = LIVE_REWARDED_DURATION.replace(arg) {
@@ -222,29 +226,27 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
         }
 
         // 6) 直玩 (DirectGame) 广告: 倒计时来自 referrer.privateExtraData.directGameInfo.fromInfo
-        // .rewardedTime, 随 AppBrandInitConfigWC 下发。承载字段名是混淆名且逐版本变化, 因此按结构
-        // 在实例字段里找含 directGameInfo 的 JSON 字符串改写, 不写死字段名。
+        // .rewardedTime, 随 AppBrandInitConfigWC 下发 (8.0.78 的 referrer 是父类
+        // AppBrandInitConfigLU.E 的 AppBrandLaunchReferrer, 其 JSON 装在若干混淆名的 String 字段里)。
+        // 字段名逐版本变化, 因此按结构找含 directGameInfo 的字符串改写, 不写死字段名。
+        // 8.0.78 里 JS->Worker 那条 wa#postMsgToWorker 属于混淆类 qa, 这里的配置侧重写已覆盖同一份
+        // rewardedTime, 不再硬编码混淆类名。
         val initConfigClass = "com.tencent.mm.plugin.appbrand.config.AppBrandInitConfigWC".toClassOrNull()
         if (initConfigClass == null) {
             WeLogger.w(TAG, "AppBrandInitConfigWC 缺失, 直玩广告时长无法处理")
         } else {
             initConfigClass.reflekt().constructors().forEach { constructor ->
                 constructor.hookAfter {
-                    val patched = patchDirectGameRewardedTime(thisObject as Any, 2)
-                    if (patched > 0) {
-                        WeLogger.i(TAG, "direct game rewardedTime -> 1 (fields=$patched)")
-                    }
+                    patchDirectGameRewardedTime(thisObject as Any, 2)
                 }
             }
         }
     }
 
     /**
-     * 把 [root] 及其一层嵌套对象里含 `directGameInfo` 的 JSON 字符串中的 `rewardedTime` 改成 1 秒,
-     * 返回被改写的字段数。
+     * 把 [root] 及其一层嵌套对象里含 `directGameInfo` 的 JSON 字符串中的 `rewardedTime` 改成 1 秒。
      */
-    private fun patchDirectGameRewardedTime(root: Any, depth: Int): Int {
-        var patched = 0
+    private fun patchDirectGameRewardedTime(root: Any, depth: Int) {
         root.reflekt().fields { superclass() }.forEach { field ->
             val value = field.get()
             if (value is String) {
@@ -252,13 +254,16 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
                 val next = REWARDED_TIME.replace(value) { it.groupValues[1] + "1" }
                 if (next != value) {
                     field.set(next)
-                    patched++
+                    WeLogger.i(
+                        TAG,
+                        "direct game rewardedTime -> 1 field=${field.name} " +
+                            "in ${field.declaringClass.simpleName}"
+                    )
                 }
             } else if (depth > 1 && value != null && !field.type.isPrimitive) {
-                patched += patchDirectGameRewardedTime(value, depth - 1)
+                patchDirectGameRewardedTime(value, depth - 1)
             }
         }
-        return patched
     }
 
     private fun dumpSdkFile(path: String, content: String) {
