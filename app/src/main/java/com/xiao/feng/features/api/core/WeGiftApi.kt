@@ -33,7 +33,9 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     private val ctorGiftTask by dexConstructor()
 
     private val instrumented = AtomicBoolean(false)
-    private val callCounter = AtomicInteger()
+
+    /** 每个方法的调用计数: 生命周期类方法在启动瞬间会被调用上千次, 前几次打全量, 之后只报计数。 */
+    private val callCounters = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
 
     /**
      * 执行一次静默领取。调用方需要传入宿主自己的消息对象 (与 `MsgInfoStorage.insertMessage`
@@ -117,10 +119,16 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     }
 
     private fun logCall(method: Method, param: HookParam) {
-        if (callCounter.incrementAndGet() > 800) return
+        val count = callCounters.getOrPut(method.name) { AtomicInteger() }.incrementAndGet()
+        if (count > DETAIL_LIMIT && count % SUMMARY_INTERVAL != 0) return
         val argsText = param.args.joinToString(", ") { describeArg(it) }
-        WeLogger.i(TAG, "gift service call ${method.name}($argsText)")
+        val suffix = if (count > DETAIL_LIMIT) " x$count" else ""
+        WeLogger.i(TAG, "gift service call ${method.name}($argsText)$suffix")
     }
+
+    /** 每个方法打印全量参数的次数上限, 超过后只打调用计数。 */
+    private const val DETAIL_LIMIT = 20
+    private const val SUMMARY_INTERVAL = 200
 
     /**
      * 参数摘要。抽奖/领取入口的关键信息全在 `Map` 参数里 (`jumpInfo`、`giftTakeMethod`、
