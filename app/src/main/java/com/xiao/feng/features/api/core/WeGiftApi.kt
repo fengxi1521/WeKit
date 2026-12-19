@@ -33,9 +33,7 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     private val ctorGiftTask by dexConstructor()
 
     private val instrumented = AtomicBoolean(false)
-
-    /** 每个方法的调用计数: 生命周期类方法在启动瞬间会被调用上千次, 前几次打全量, 之后只报计数。 */
-    private val callCounters = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+    private val callCounter = AtomicInteger()
 
     /**
      * 执行一次静默领取。调用方需要传入宿主自己的消息对象 (与 `MsgInfoStorage.insertMessage`
@@ -88,10 +86,8 @@ object WeGiftApi : ApiFeature(), IResolveDex {
 
     /**
      * 诊断: 把礼物服务的接口/实现方法签名和实际调用打到日志里。
-     * 8.0.78 dex 已确认礼物服务 (i20.k1) 里没有抽奖方法, mmec_* 也没有抽奖 CGI: 卡片上的抽奖是
-     * `zj` (startEcsGiftLogic) 读服务端下发的 jumpInfo 后由 `vj` (openEcsGiftReceivePage) 打开
-     * 领取页完成。手动点一次抽奖卡片, 从调用日志里就能看到 zj/vj 的完整 Map 参数, 再决定是改
-     * jumpInfo 直接落地, 还是只能到页面 (H5 / 半屏小程序) 里处理。
+     * 「礼物抽奖」不是 `i20.j1` 那个领取任务能完成的, 宿主一定还有一个单独的抽奖入口;
+     * 手动点一次抽奖就能从调用日志里看到是哪个方法、带什么参数, 之后再自动复刻。
      */
     private fun instrument() {
         if (!instrumented.compareAndSet(false, true)) return
@@ -119,28 +115,15 @@ object WeGiftApi : ApiFeature(), IResolveDex {
     }
 
     private fun logCall(method: Method, param: HookParam) {
-        val count = callCounters.getOrPut(method.name) { AtomicInteger() }.incrementAndGet()
-        if (count > DETAIL_LIMIT && count % SUMMARY_INTERVAL != 0) return
-        val argsText = param.args.joinToString(", ") { describeArg(it) }
-        val suffix = if (count > DETAIL_LIMIT) " x$count" else ""
-        WeLogger.i(TAG, "gift service call ${method.name}($argsText)$suffix")
-    }
-
-    /** 每个方法打印全量参数的次数上限, 超过后只打调用计数。 */
-    private const val DETAIL_LIMIT = 20
-    private const val SUMMARY_INTERVAL = 200
-
-    /**
-     * 参数摘要。抽奖/领取入口的关键信息全在 `Map` 参数里 (`jumpInfo`、`giftTakeMethod`、
-     * `orderId` 等), 所以 Map 展开成 k=v, 字符串放宽到 2000 字, 便于直接看清服务端下发的跳转数据。
-     */
-    private fun describeArg(value: Any?): String = when (value) {
-        null -> "null"
-        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (key, item) ->
-            "$key=" + (item?.let { describeArg(it) } ?: "null")
+        if (callCounter.incrementAndGet() > 800) return
+        val argsText = param.args.joinToString(", ") { value ->
+            when (value) {
+                null -> "null"
+                is String -> if (value.length > 64) value.take(64) + "…" else value
+                else -> value.javaClass.simpleName
+            }
         }
-        is String -> if (value.length > 2000) value.take(2000) + "…" else value
-        else -> value.javaClass.simpleName
+        WeLogger.i(TAG, "gift service call ${method.name}($argsText)")
     }
 
     private fun defaultValueFor(type: Class<*>): Any? = when {
