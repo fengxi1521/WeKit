@@ -91,7 +91,8 @@ object AutoCommentAi {
         val diag = mutableListOf<String>()
         fun finish(message: String, report: List<String>): String? {
             lastReport = report.joinToString("\n")
-            WeLogger.i(TAG, message)
+            // 诊断同时进日志: 设置页里的报告只活在内存里, 重启就没了, 出问题只能靠日志回溯。
+            WeLogger.i(TAG, "$message\n$lastReport")
             return null
         }
         if (config.apiKey.isBlank()) {
@@ -158,6 +159,7 @@ object AutoCommentAi {
             ?.let(::sanitize)
         diag += if (reply != null) "生成成功" else "生成失败"
         lastReport = diag.joinToString("\n")
+        WeLogger.i(TAG, "AI 评论诊断：\n$lastReport")
         return reply
     }
 
