@@ -40,6 +40,7 @@ import com.xiao.feng.utils.fs.KnownPaths
 import com.xiao.feng.utils.fs.asPath
 import com.xiao.feng.utils.reflection.BString
 import com.xiao.feng.utils.reflection.bool
+import com.xiao.feng.utils.reflection.createProxyBuilder
 import com.xiao.feng.utils.reflection.int
 import com.xiao.feng.utils.reflection.long
 import com.xiao.feng.utils.reflection.void
@@ -53,6 +54,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.reflect.Field
+import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
@@ -405,6 +407,33 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
                 hostSnsCallback = callback
                 WeLogger.i(TAG, "captured host sns download callback: ${callback.javaClass.name}")
             }
+        }
+        hookSnsDecodeCallbackType()
+    }
+
+    /**
+     * 下载朋友圈图片必须带上宿主的解码回调 `mh4.s0`。宿主只在真正下载图片时才会构造它,
+     * 而自动评论跑在后台 (帖子还没渲染过), 常常一次都没截到。这里额外挂住这个类型的构造器
+     * —— 它是抽象类时, 子类实例化同样会走到它的构造器 —— 只要微信造过一次就能复用。
+     */
+    private fun hookSnsDecodeCallbackType() {
+        runCatching {
+            val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
+            WeLogger.i(
+                TAG,
+                "sns decode callback: ${callbackType.name}, interface=${callbackType.isInterface}, " +
+                    "abstract=${Modifier.isAbstract(callbackType.modifiers)}, " +
+                    "ctors=${callbackType.declaredConstructors.joinToString { it.parameterCount.toString() }}",
+            )
+            callbackType.declaredConstructors.forEach { ctor ->
+                ctor.hookAfter {
+                    if (hostSnsCallback != null) return@hookAfter
+                    hostSnsCallback = thisObject
+                    WeLogger.i(TAG, "captured sns decode callback via ctor: ${thisObject.javaClass.name}")
+                }
+            }
+        }.onFailure {
+            WeLogger.w(TAG, "failed to hook sns decode callback type", it)
         }
     }
 
@@ -1905,39 +1934,53 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
      * 与视频的 triggerVideoDownload 同构。
      */
     /**
-     * `addDownLoadSns` 的第三个参数是宿主在下载任务里回调的解码接口 (mh4.s0)。传 null 时宿主
-     * 下载完成后会在主线程直接调用 `callback.a()`, 触发 NPE 闪退 (open Moments 后必现)。
-     * 这里用动态代理造一个空实现, 所有方法返回默认值, 宿主按"未解码"正常收尾。
-     * 宿主把类型改成抽象类时返回 null, 调用方据此跳过下载而不是继续传 null。
-     */
-    /**
-     * addDownLoadSns 的第三参在 8.0.78 上是类 `mh4.s0` 而不是接口。伪造实例会让宿主下载线程
-     * (`n0.C` -> `j1.e`) 读到 null 的 List 直接闪退, 所以只能用**微信自己传进来的那个实例**:
-     * 我们在 onEnable 里挂住 addDownLoadSns, 微信自己下载朋友圈图片时把回调存下来复用。
+     * addDownLoadSns 的第三参在 8.0.78 上是类 `mh4.s0` 而不是接口。用 Unsafe 分配的空实例会让
+     * 宿主下载线程 (`n0.C` -> `j1.e`) 读到 null 的 List 直接闪退, 所以优先用**微信自己传进来的
+     * 那个实例**; 一次都没截到时, 才用 ProxyBuilder 生成一个子类 (宿主自己的构造器照常执行,
+     * 字段初始化不会丢), 比空壳实例安全得多。
      */
     @Volatile
     private var hostSnsCallback: Any? = null
 
     private fun createSnsDownloadCallback(): Any? {
+        hostSnsCallback?.let { return it }
         val callbackType = methodAddDownLoadSns.method.parameterTypes[2]
-        if (!callbackType.isInterface) return hostSnsCallback
-        return runCatching {
-            Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
-                when (method.returnType) {
-                    Boolean::class.javaPrimitiveType -> false
-                    Int::class.javaPrimitiveType -> 0
-                    Long::class.javaPrimitiveType -> 0L
-                    Short::class.javaPrimitiveType -> 0.toShort()
-                    Byte::class.javaPrimitiveType -> 0.toByte()
-                    Char::class.javaPrimitiveType -> '\u0000'
-                    Float::class.javaPrimitiveType -> 0f
-                    Double::class.javaPrimitiveType -> 0.0
-                    else -> null
+        if (callbackType.isInterface) {
+            return runCatching {
+                Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { _, method, _ ->
+                    defaultValueForType(method.returnType)
                 }
-            }
+            }.onFailure {
+                WeLogger.e(TAG, "failed to create sns download callback proxy", it)
+            }.getOrNull()
+        }
+        return runCatching {
+            val handler = InvocationHandler { _, method, _ -> defaultValueForType(method.returnType) }
+            @Suppress("UNCHECKED_CAST")
+            val instance = createProxyBuilder(
+                callbackType.classLoader,
+                callbackType as Class<Any>,
+                emptyArray(),
+                handler,
+                emptyArray(),
+            ).handler(handler).build()
+            WeLogger.i(TAG, "built sns decode callback subclass: ${instance.javaClass.name}")
+            instance
         }.onFailure {
-            WeLogger.e(TAG, "failed to create sns download callback proxy", it)
-        }.getOrNull() ?: hostSnsCallback
+            WeLogger.w(TAG, "failed to build sns decode callback subclass: ${callbackType.name}", it)
+        }.getOrNull()
+    }
+
+    private fun defaultValueForType(type: Class<*>): Any? = when (type) {
+        Boolean::class.javaPrimitiveType -> false
+        Int::class.javaPrimitiveType -> 0
+        Long::class.javaPrimitiveType -> 0L
+        Short::class.javaPrimitiveType -> 0.toShort()
+        Byte::class.javaPrimitiveType -> 0.toByte()
+        Char::class.javaPrimitiveType -> '\u0000'
+        Float::class.javaPrimitiveType -> 0f
+        Double::class.javaPrimitiveType -> 0.0
+        else -> null
     }
 
     /** 返回 null 表示宿主接受了下载请求, 否则返回失败原因 (写进 AI 评论诊断)。 */
