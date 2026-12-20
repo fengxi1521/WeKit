@@ -67,6 +67,9 @@ object AutoCommentAi {
     /** Last resort: let the host download the picture the way tapping it would. */
     private const val HOST_FETCH_TIMEOUT_MS = 15_000L
 
+    /** 缩略图小, 宿主下得也快; 这条路走不通时不必等满原图的超时。 */
+    private const val HOST_THUMB_FETCH_TIMEOUT_MS = 8_000L
+
     /**
      * The shared LLM client allows a 10-minute request — fine for an interactive agent turn, but
      * this runs on the serialized Moments worker, so a stalled endpoint must not hold every later
@@ -312,24 +315,38 @@ object AutoCommentAi {
             diag += "第 ${index + 1} 项：type=${media.type}${if (isVideo) "（视频封面）" else ""} " +
                 "url=${urls.firstOrNull() ?: "无"}"
 
-            val cachedPath = if (isVideo) {
-                null
-            } else {
-                runCatching {
-                    val nativeMedia = nativeMediaList?.getOrNull(index) ?: return@runCatching null
-                    WeMomentsApi.getCachedImagePath(media, nativeMedia)
+            val nativeMedia = if (isVideo) null else nativeMediaList?.getOrNull(index)
+            // 图片优先用缩略图: 列表里刷到过的帖子宿主早就把缩略图落盘了, 读它远快于等原图,
+            // 体积也小, 模型照样看得懂。缩略图彻底拿不到时才退回原图流程, 只为避免评论丢图。
+            var bytes = nativeMedia?.let { cachedImageBytes(media, it, thumb = true) }
+            var origin = "缩略图缓存"
+            if (bytes == null && nativeMedia != null) {
+                origin = "宿主缩略图"
+                val fetched = runCatching {
+                    WeMomentsApi.downloadImageByHost(
+                        media,
+                        nativeMedia,
+                        HOST_THUMB_FETCH_TIMEOUT_MS,
+                        downType = 1,
+                    )
                 }.onFailure {
-                    WeLogger.w(TAG, "image $index: cached path lookup failed", it)
+                    diag += "第 ${index + 1} 张：缩略图下载异常（${it.javaClass.simpleName}）"
+                    WeLogger.w(TAG, "image $index: host thumbnail download failed", it)
                 }.getOrNull()
+                bytes = fetched?.path?.let(::readCachedBytes)?.takeUnless(::isPlaceholderImage)
+                if (bytes == null) {
+                    diag += "第 ${index + 1} 张：缩略图未取到（${fetched?.status ?: "宿主下载异常"}），改试原图"
+                }
+            } else if (bytes == null && !isVideo) {
+                diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信取缩略图"
             }
-
-            var bytes = cachedPath?.let(::readCachedBytes)?.takeUnless(::isPlaceholderImage)
-            var origin = "cache"
             if (bytes == null && !isVideo) {
+                // 缩略图这条路没走通: 退回原图 (本地原图缓存 → 让宿主下载原图)。
                 // CDN 直连只会拿到微信的「暂时无法查看」占位图, 真图必须让宿主自己下。
-                val nativeMedia = nativeMediaList?.getOrNull(index)
-                if (nativeMedia != null) {
-                    origin = "host"
+                bytes = nativeMedia?.let { cachedImageBytes(media, it, thumb = false) }
+                origin = "原图缓存"
+                if (bytes == null && nativeMedia != null) {
+                    origin = "宿主原图"
                     val fetched = runCatching {
                         WeMomentsApi.downloadImageByHost(media, nativeMedia, HOST_FETCH_TIMEOUT_MS)
                     }.onFailure {
@@ -340,8 +357,6 @@ object AutoCommentAi {
                     if (bytes == null) {
                         diag += "第 ${index + 1} 张：${fetched?.status ?: "宿主下载异常"}"
                     }
-                } else {
-                    diag += "第 ${index + 1} 张：没有原生媒体对象，无法让微信下载"
                 }
             }
             if (bytes == null && isVideo) {
@@ -402,6 +417,24 @@ object AutoCommentAi {
      */
     private fun videoCoverUrl(media: TimelineObjectProto.MediaObjProto): String? =
         media.thumbUrl?.takeIf { it.startsWith("http") }
+
+    /** 读该媒体宿主已落盘的本地图片; [thumb] 为 true 时只读缩略图, 否则只读原图。 */
+    private fun cachedImageBytes(
+        media: TimelineObjectProto.MediaObjProto,
+        nativeMedia: Any,
+        thumb: Boolean,
+    ): ByteArray? {
+        val path = runCatching {
+            if (thumb) {
+                WeMomentsApi.getCachedThumbImagePath(media, nativeMedia)
+            } else {
+                WeMomentsApi.getCachedImagePath(media, nativeMedia)
+            }
+        }.onFailure {
+            WeLogger.w(TAG, "cached ${if (thumb) "thumbnail" else "image"} path lookup failed", it)
+        }.getOrNull()
+        return path?.let(::readCachedBytes)?.takeUnless(::isPlaceholderImage)
+    }
 
     /** 依次尝试每个候选地址 (原图 → 缩略图), 并把失败原因写进诊断报告。 */
     private fun downloadFirstAvailable(

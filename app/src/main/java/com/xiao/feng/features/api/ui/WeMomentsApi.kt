@@ -1877,6 +1877,24 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
+    /**
+     * 只解析缩略图路径 (不碰原图)。列表里刷到过的帖子宿主已经落过缩略图, 读它比等原图快得多,
+     * 体积也小, 适合喂给多模态模型。
+     */
+    fun getCachedThumbImagePath(
+        media: TimelineObjectProto.MediaObjProto,
+        nativeMedia: Any,
+    ): String? {
+        return try {
+            val thumbPath = resolveThumbImagePath(media, nativeMedia)
+            if (thumbPath != null && imageFileUsable(thumbPath)) thumbPath else null
+        } catch (e: Throwable) {
+            // 同 getCachedImagePath: 宿主路径辅助类在部分进程里 <clinit> 失败, 不能往上抛。
+            WeLogger.e(TAG, "failed to get cached thumbnail path", e)
+            null
+        }
+    }
+
     /** 最近一次图片抓取的状态, 供朋友圈 AI 评论诊断展示。 */
     @Volatile
     var lastImageFetchStatus: String? = null
