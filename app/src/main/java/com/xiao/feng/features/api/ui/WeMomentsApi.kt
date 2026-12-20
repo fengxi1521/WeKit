@@ -429,7 +429,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
                 ctor.hookAfter {
                     if (hostSnsCallback != null) return@hookAfter
                     hostSnsCallback = thisObject
-                    WeLogger.i(TAG, "captured sns decode callback via ctor: ${thisObject.javaClass.name}")
+                    WeLogger.i(TAG, "captured sns decode callback via ctor: ${thisObject!!.javaClass.name}")
                 }
             }
         }.onFailure {
