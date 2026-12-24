@@ -4304,6 +4304,14 @@
     <string name="at_reply_name_alias_title">暱稱關鍵詞</string>
     <string name="at_reply_name_alias_description">用逗號或空格分隔，出現任意一個就接話</string>
     <string name="at_reply_name_alias_auto">未設定，按暱稱自動匹配</string>
+    <string name="at_reply_name_exclude_title">不接話關鍵詞</string>
+    <string name="at_reply_name_exclude_description">訊息包含這些詞時不接話，例如「下小雨」</string>
+    <string name="at_reply_name_exclude_empty">未設定</string>
+    <string name="at_reply_name_exclude_hint">輸入關鍵詞</string>
+    <string name="at_reply_name_exclude_add">新增</string>
+    <string name="at_reply_name_exclude_delete">刪除</string>
+    <string name="at_reply_name_exclude_mode_exact">完全匹配</string>
+    <string name="at_reply_name_exclude_mode_contains">不完全匹配</string>
     <string name="ai_chat_mention_title">群聊 @ 人</string>
     <string name="ai_chat_mention_description">在群聊回覆時隨機 @ 發言人</string>
     <string name="ai_chat_mention_percent_title">@ 機率</string>

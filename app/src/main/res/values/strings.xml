@@ -4562,6 +4562,14 @@
     <string name="at_reply_name_alias_title">Nickname keywords</string>
     <string name="at_reply_name_alias_description">Separate with commas or spaces; reply when any keyword appears</string>
     <string name="at_reply_name_alias_auto">Not set, matching nicknames automatically</string>
+    <string name="at_reply_name_exclude_title">Do-not-reply keywords</string>
+    <string name="at_reply_name_exclude_description">Skip replying when the message contains any of these words</string>
+    <string name="at_reply_name_exclude_empty">Not set</string>
+    <string name="at_reply_name_exclude_hint">Enter a keyword</string>
+    <string name="at_reply_name_exclude_add">Add</string>
+    <string name="at_reply_name_exclude_delete">Delete</string>
+    <string name="at_reply_name_exclude_mode_exact">Exact</string>
+    <string name="at_reply_name_exclude_mode_contains">Partial</string>
     <string name="at_reply_auto_add_title">Auto-add new groups</string>
     <string name="at_reply_auto_add_description">When you join a new group, add it to the target list automatically. Has no effect while the list is empty (all groups).</string>
     <string name="at_reply_switch_title">Enable mention reply</string>

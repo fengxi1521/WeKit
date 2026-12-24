@@ -4592,6 +4592,14 @@
     <string name="at_reply_name_alias_title">昵称关键词</string>
     <string name="at_reply_name_alias_description">用逗号或空格分隔，出现任意一个就接话</string>
     <string name="at_reply_name_alias_auto">未设置，按昵称自动匹配</string>
+    <string name="at_reply_name_exclude_title">不接话关键词</string>
+    <string name="at_reply_name_exclude_description">消息包含这些词时不接话，例如「下小雨」</string>
+    <string name="at_reply_name_exclude_empty">未设置</string>
+    <string name="at_reply_name_exclude_hint">输入关键词</string>
+    <string name="at_reply_name_exclude_add">添加</string>
+    <string name="at_reply_name_exclude_delete">删除</string>
+    <string name="at_reply_name_exclude_mode_exact">完全匹配</string>
+    <string name="at_reply_name_exclude_mode_contains">不完全匹配</string>
     <string name="at_reply_auto_add_title">新群自动加入</string>
     <string name="at_reply_auto_add_description">加入新的群聊后自动加入生效列表；生效群聊为空（全部群）时不生效</string>
     <string name="at_reply_switch_title">启用艾特回复</string>

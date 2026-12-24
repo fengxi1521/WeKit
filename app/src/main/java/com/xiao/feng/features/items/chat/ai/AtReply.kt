@@ -278,6 +278,8 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 if (type != TEXT_MESSAGE_TYPE) return
                 val content = rawContent.stripWxId().trim()
                 if (content.isEmpty()) return
+                // 句子里带了「不接话关键词」(如「下小雨」) 就不接话。
+                if (NameReply.isExcluded(content)) return
                 // 已经 @ 我的消息交给「艾特回复」, 两个功能不抢同一条消息。
                 if (AiChat.isMentioningMe(talker, content, msgSource)) return
                 // 有人在 @ 别人时 (哪怕对方名字里含我的昵称, 如「@小雨（爱财如命。骂我等掉）」)
