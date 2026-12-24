@@ -288,7 +288,42 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val atUsers = atUserList(msgSource.orEmpty())
         if (atUsers.isNotEmpty()) return self in atUsers
         if ('@' !in strippedContent) return false
-        return selfNames(talker).any { mentionPattern(it).containsMatchIn(strippedContent) }
+        val names = selfNames(talker)
+        return atTokenNames(strippedContent).any { it in names }
+    }
+
+    /**
+     * 这条消息是不是在 @ 别人。昵称回复据此避让: 群里「@小雨（爱财如命。骂我等掉）」只是叫了
+     * 名字相近的另一个人, 不能因为正文里出现了我的昵称就去接话。
+     */
+    fun isMentioningSomeoneElse(talker: String, strippedContent: String, msgSource: String? = null): Boolean {
+        if (!talker.isGroupChatWxId) return false
+        val self = WeApi.selfWxId
+        val atUsers = atUserList(msgSource.orEmpty())
+        if (atUsers.isNotEmpty()) return self.isNotBlank() && self !in atUsers
+        if ('@' !in strippedContent) return false
+        val names = selfNames(talker)
+        return atTokenNames(strippedContent).any { it.isNotEmpty() && it !in names }
+    }
+
+    /** 正文里每个「@昵称」的名字部分; 微信用 \u2005 (四分之一空格) 收尾。 */
+    private fun atTokenNames(strippedContent: String): List<String> =
+        AT_TOKEN_REGEX.findAll(strippedContent).map { it.groupValues[1].trim() }.toList()
+
+    /**
+     * [word] 是否作为独立的一段出现在 [text] 里。
+     *
+     * 前面紧挨着别的字时不算: 「下小雨」说的是天气, 不是在叫「小雨」;
+     * 后面不设限制, 否则「小雨你好」这种最常见的叫法也会被漏掉。
+     */
+    fun isStandaloneMention(word: String, text: String): Boolean {
+        if (word.isEmpty()) return false
+        var index = text.indexOf(word)
+        while (index >= 0) {
+            if (index == 0 || !text[index - 1].isLetterOrDigit()) return true
+            index = text.indexOf(word, index + 1)
+        }
+        return false
     }
 
     /** 解析 msgSource 里的 atuserlist; 没有该节点时返回空列表。 */
@@ -302,6 +337,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
      *
      * 长昵称只认完整名字, 避免昵称里的段位/位置等装饰词每天被误触发;
      * 四个字以内的短昵称额外认任意连续两个字, 这样「零碎小雨」被叫「小雨」也能接上。
+     * 命中处前面紧挨着别的字时不作数 (见 [isStandaloneMention])。
      */
     fun isNameMentioned(talker: String, text: String): Boolean {
         if (!talker.isGroupChatWxId) return false
@@ -309,9 +345,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         return selfNames(talker).any { name ->
             when {
                 name.length < 2 -> false
-                name in text -> true
-                name.length <= 4 -> name.windowed(2).any { it in text }
-                else -> false
+                name.length <= 4 -> name.windowed(2).any { isStandaloneMention(it, text) }
+                else -> isStandaloneMention(name, text)
             }
         }
     }
@@ -327,9 +362,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             .takeIf { it.isNotBlank() }
             ?.let(::add)
     }
-
-    /** 「@昵称」必须在此处结束, 否则 @辅助小王 会被当成 @辅助。 */
-    private fun mentionPattern(name: String) = Regex("@${Regex.escape(name)}(?![\\p{L}\\p{N}_])")
 
     /** 插入时的 ContentValues 没有自增 msgId 时, 按会话 + 时间查回这条消息。 */
     private fun resolveMsgId(talker: String, createTime: Long): Long = runCatching {
@@ -837,6 +869,9 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val AT_REPLY_MARKER = "【@我】"
 
     private val AT_USER_LIST_REGEX = Regex("""<atuserlist>\s*(?:<!\[CDATA\[)?([^<\]]*)""")
+
+    /** 正文里的一处「@昵称」; 微信用 \u2005 收尾, 昵称本身可以带空格。 */
+    private val AT_TOKEN_REGEX = Regex("@([^\u2005\n@]+)")
 
     /** 模型照着上下文格式加在开头的「昵称：」前缀。 */
     private val LEADING_SPEAKER_PREFIX = Regex("""^[^\s：:，,。]{1,12}[：:]\s*""")

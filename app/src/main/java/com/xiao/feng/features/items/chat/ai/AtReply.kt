@@ -280,6 +280,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 if (content.isEmpty()) return
                 // 已经 @ 我的消息交给「艾特回复」, 两个功能不抢同一条消息。
                 if (AiChat.isMentioningMe(talker, content, msgSource)) return
+                // 有人在 @ 别人时 (哪怕对方名字里含我的昵称, 如「@小雨（爱财如命。骂我等掉）」)
+                // 这条消息不是在叫我, 不接话。
+                if (AiChat.isMentioningSomeoneElse(talker, content, msgSource)) return
                 if (!NameReply.isNameMentioned(talker, content)) return
                 if (NameReply.grabOnly && !grabbedRecently(talker)) return
                 content

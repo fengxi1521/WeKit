@@ -60,10 +60,13 @@ object NameReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
-    /** 有自定义关键词时只认关键词, 否则回落到昵称自动匹配 (含四字以内昵称的两字缩写)。 */
+    /**
+     * 有自定义关键词时只认关键词, 否则回落到昵称自动匹配 (含四字以内昵称的两字缩写)。
+     * 关键词前面紧挨着别的字时不算命中: 「下小雨」说的是天气, 不是在叫我。
+     */
     fun isNameMentioned(talker: String, content: String): Boolean {
         val aliases = nameAliasList()
-        if (aliases.isNotEmpty()) return aliases.any { it in content }
+        if (aliases.isNotEmpty()) return aliases.any { AiChat.isStandaloneMention(it, content) }
         return AiChat.isNameMentioned(talker, content)
     }
 
