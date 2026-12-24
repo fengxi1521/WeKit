@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -305,6 +306,10 @@ private fun NameExcludeKeywordDialog(
                         Text(stringResource(R.string.at_reply_name_exclude_add))
                     }
                 }
+                Text(
+                    text = stringResource(R.string.at_reply_name_exclude_mode_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 if (entries.isEmpty()) {
                     Text(stringResource(R.string.at_reply_name_exclude_empty))
                 } else {
@@ -318,24 +323,31 @@ private fun NameExcludeKeywordDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(entry.text, modifier = Modifier.weight(1f))
-                                FilterChip(
-                                    selected = entry.exact,
-                                    onClick = {
-                                        onChange(
-                                            entries.map {
-                                                if (it.text == entry.text) it.copy(exact = !it.exact) else it
-                                            }
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            stringResource(
-                                                if (entry.exact) R.string.at_reply_name_exclude_mode_exact
-                                                else R.string.at_reply_name_exclude_mode_contains,
+                                // 两个选项都摆出来, 高亮的那个才是当前生效的模式。
+                                listOf(false, true).forEach { exact ->
+                                    FilterChip(
+                                        selected = entry.exact == exact,
+                                        onClick = {
+                                            onChange(
+                                                entries.map {
+                                                    if (it.text == entry.text) {
+                                                        it.copy(exact = exact)
+                                                    } else {
+                                                        it
+                                                    }
+                                                }
                                             )
-                                        )
-                                    },
-                                )
+                                        },
+                                        label = {
+                                            Text(
+                                                stringResource(
+                                                    if (exact) R.string.at_reply_name_exclude_mode_exact
+                                                    else R.string.at_reply_name_exclude_mode_contains,
+                                                )
+                                            )
+                                        },
+                                    )
+                                }
                                 TextButton(onClick = { onChange(entries.filterNot { it.text == entry.text }) }) {
                                     Text(stringResource(R.string.at_reply_name_exclude_delete))
                                 }

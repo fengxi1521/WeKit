@@ -683,24 +683,31 @@ private fun ExcludeKeywordDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(entry.text, modifier = Modifier.weight(1f))
-                                FilterChip(
-                                    selected = entry.exact,
-                                    onClick = {
-                                        onChange(
-                                            entries.map {
-                                                if (it.text == entry.text) it.copy(exact = !it.exact) else it
-                                            }
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            stringResource(
-                                                if (entry.exact) R.string.auto_repeat_exclude_mode_exact
-                                                else R.string.auto_repeat_exclude_mode_contains
+                                // 两个选项都摆出来, 高亮的那个才是当前生效的模式。
+                                listOf(false, true).forEach { exact ->
+                                    FilterChip(
+                                        selected = entry.exact == exact,
+                                        onClick = {
+                                            onChange(
+                                                entries.map {
+                                                    if (it.text == entry.text) {
+                                                        it.copy(exact = exact)
+                                                    } else {
+                                                        it
+                                                    }
+                                                }
                                             )
-                                        )
-                                    },
-                                )
+                                        },
+                                        label = {
+                                            Text(
+                                                stringResource(
+                                                    if (exact) R.string.auto_repeat_exclude_mode_exact
+                                                    else R.string.auto_repeat_exclude_mode_contains
+                                                )
+                                            )
+                                        },
+                                    )
+                                }
                                 TextButton(onClick = { onChange(entries.filterNot { it.text == entry.text }) }) {
                                     Text(stringResource(R.string.auto_repeat_exclude_delete))
                                 }

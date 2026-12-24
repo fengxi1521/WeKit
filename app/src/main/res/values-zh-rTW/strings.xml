@@ -4312,6 +4312,7 @@
     <string name="at_reply_name_exclude_delete">刪除</string>
     <string name="at_reply_name_exclude_mode_exact">完全匹配</string>
     <string name="at_reply_name_exclude_mode_contains">不完全匹配</string>
+    <string name="at_reply_name_exclude_mode_hint">高亮的是目前模式：不完全匹配 = 句子包含這個詞就攔；完全匹配 = 整句話與關鍵詞完全一致才攔</string>
     <string name="ai_chat_mention_title">群聊 @ 人</string>
     <string name="ai_chat_mention_description">在群聊回覆時隨機 @ 發言人</string>
     <string name="ai_chat_mention_percent_title">@ 機率</string>

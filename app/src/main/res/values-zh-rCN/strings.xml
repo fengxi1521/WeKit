@@ -4600,6 +4600,7 @@
     <string name="at_reply_name_exclude_delete">删除</string>
     <string name="at_reply_name_exclude_mode_exact">完全匹配</string>
     <string name="at_reply_name_exclude_mode_contains">不完全匹配</string>
+    <string name="at_reply_name_exclude_mode_hint">高亮的是当前模式：不完全匹配 = 句子包含这个词就拦；完全匹配 = 整句话与关键词完全一致才拦</string>
     <string name="at_reply_auto_add_title">新群自动加入</string>
     <string name="at_reply_auto_add_description">加入新的群聊后自动加入生效列表；生效群聊为空（全部群）时不生效</string>
     <string name="at_reply_switch_title">启用艾特回复</string>

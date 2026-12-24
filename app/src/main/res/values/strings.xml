@@ -4570,6 +4570,7 @@
     <string name="at_reply_name_exclude_delete">Delete</string>
     <string name="at_reply_name_exclude_mode_exact">Exact</string>
     <string name="at_reply_name_exclude_mode_contains">Partial</string>
+    <string name="at_reply_name_exclude_mode_hint">The highlighted one is active: Partial skips any message containing the word; Exact skips only when the whole message matches</string>
     <string name="at_reply_auto_add_title">Auto-add new groups</string>
     <string name="at_reply_auto_add_description">When you join a new group, add it to the target list automatically. Has no effect while the list is empty (all groups).</string>
     <string name="at_reply_switch_title">Enable mention reply</string>
