@@ -4436,5 +4436,10 @@
     <string name="feature_quote_reply_name">引用回復</string>
     <string name="feature_quote_reply_description">有人引用我的訊息時，用 AI 接話</string>
     <string name="feature_name_reply_name">暱稱回復</string>
+    <string name="feature_auto_solitaire_name">自動接龍</string>
+    <string name="feature_auto_solitaire_description">群裡出現微信接龍時，自動把自己的群暱稱接到名單最後</string>
+    <string name="auto_solitaire_delay_title">接龍延遲</string>
+    <string name="auto_solitaire_delay_description">收到接龍後等這麼久再接，0 表示立刻</string>
+    <string name="auto_solitaire_scope_hint">生效群聊與「艾特回覆」共用：在它的設定裡選擇的群才會自動接龍</string>
     <string name="feature_name_reply_description">群裡提到我的暱稱時，用 AI 接話</string>
 </resources>

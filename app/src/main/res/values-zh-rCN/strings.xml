@@ -4585,6 +4585,11 @@
     <string name="feature_quote_reply_description">有人引用我的消息时，用 AI 接话</string>
     <string name="feature_name_reply_name">昵称回复</string>
     <string name="feature_name_reply_description">群里提到我的昵称时，用 AI 接话</string>
+    <string name="feature_auto_solitaire_name">自动接龙</string>
+    <string name="feature_auto_solitaire_description">群里出现微信接龙时，自动把自己的群昵称接到名单末尾</string>
+    <string name="auto_solitaire_delay_title">接龙延迟</string>
+    <string name="auto_solitaire_delay_description">收到接龙后等待这么久再接，0 表示立刻</string>
+    <string name="auto_solitaire_scope_hint">生效群聊与「艾特回复」共用：在它的设置里选择的群才会自动接龙</string>
     <string name="at_reply_quote_title">引用接话</string>
     <string name="at_reply_quote_description">有人引用我的消息时自动回复</string>
     <string name="at_reply_name_title">昵称接话</string>

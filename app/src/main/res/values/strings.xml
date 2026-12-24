@@ -4554,6 +4554,11 @@
     <string name="feature_quote_reply_name">Quote reply</string>
     <string name="feature_quote_reply_description">When someone quotes my message, reply with AI</string>
     <string name="feature_name_reply_name">Nickname reply</string>
+    <string name="feature_auto_solitaire_name">Auto solitaire</string>
+    <string name="feature_auto_solitaire_description">Join a WeChat group solitaire automatically by appending your group nickname</string>
+    <string name="auto_solitaire_delay_title">Join delay</string>
+    <string name="auto_solitaire_delay_description">Wait this long after a solitaire appears before joining; 0 means immediately</string>
+    <string name="auto_solitaire_scope_hint">Uses the same group list as “At reply”: only those groups join automatically</string>
     <string name="feature_name_reply_description">When my nickname is mentioned, reply with AI</string>
     <string name="at_reply_quote_title">Reply to quotes</string>
     <string name="at_reply_quote_description">Reply automatically when someone quotes my message</string>
