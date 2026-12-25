@@ -4483,7 +4483,7 @@
     <string name="auto_repeat_exclude_exact_description">开启后仅当整条消息与关键词完全一致时才跳过；关闭时只要包含关键词就跳过</string>
     <string name="auto_repeat_dedup_title">同一句冷却时间</string>
     <string name="auto_repeat_dedup_description">在这段时间内不再复读同一句话；0 表示不限制</string>
-    <string name="auto_repeat_dedup_suffix">小时</string>
+    <string name="auto_repeat_dedup_suffix">分钟</string>
     <string name="feature_follow_repeat_name">跟发复读</string>
     <string name="feature_follow_repeat_description">在群聊里挑群友跟发：他发什么，你就跟着发一样的内容（文字、图片、语音、视频、表情等）</string>
     <string name="follow_repeat_group_only">跟发复读仅支持群聊</string>

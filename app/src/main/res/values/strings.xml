@@ -4453,7 +4453,7 @@
     <string name="auto_repeat_exclude_exact_description">On: skip only when the whole message equals a keyword. Off: skip when the message contains a keyword.</string>
     <string name="auto_repeat_dedup_title">Same message cooldown</string>
     <string name="auto_repeat_dedup_description">The same message will not be repeated again within this period; 0 disables it</string>
-    <string name="auto_repeat_dedup_suffix">h</string>
+    <string name="auto_repeat_dedup_suffix">min</string>
     <string name="feature_follow_repeat_name">Follow-repeat</string>
     <string name="feature_follow_repeat_description">Pick members inside a group: whatever they send there, you follow with the same thing — text, image, voice, video, sticker and more.</string>
     <string name="follow_repeat_group_only">Follow-repeat works in group chats only</string>

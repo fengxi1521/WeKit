@@ -69,9 +69,9 @@ private const val AUTO_REPEAT_DEFAULT_INTERVAL_MINUTES = 1
 private const val AUTO_REPEAT_MIN_INTERVAL_MINUTES = 0
 private const val AUTO_REPEAT_MAX_INTERVAL_MINUTES = 120
 
-private const val AUTO_REPEAT_DEFAULT_DEDUP_HOURS = 2
-private const val AUTO_REPEAT_MIN_DEDUP_HOURS = 0
-private const val AUTO_REPEAT_MAX_DEDUP_HOURS = 24
+private const val AUTO_REPEAT_DEFAULT_DEDUP_MINUTES = 120
+private const val AUTO_REPEAT_MIN_DEDUP_MINUTES = 0
+private const val AUTO_REPEAT_MAX_DEDUP_MINUTES = 1440
 
 private const val AUTO_REPEAT_DEFAULT_DELAY_SECONDS = 1
 private const val AUTO_REPEAT_MIN_DELAY_SECONDS = 0
@@ -101,7 +101,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
     private const val KEY_EXCLUDE_EXACT = "auto_repeat_exclude_exact"
     private const val KEY_EXCLUDE_ENTRIES = "auto_repeat_exclude_entries"
-    private const val KEY_DEDUP_HOURS = "auto_repeat_dedup_hours"
+    private const val KEY_DEDUP_MINUTES = "auto_repeat_dedup_minutes"
     private const val KEY_DELAY_SECONDS = "auto_repeat_delay_seconds"
 
     private const val SEND_DELAY_MILLIS = 500L
@@ -164,7 +164,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         }
 
     /** 同一会话里同一句话在该时间内不再复读; 0 表示不限制。 */
-    var dedupWindowHours: Int by prefOption(KEY_DEDUP_HOURS, AUTO_REPEAT_DEFAULT_DEDUP_HOURS)
+    var dedupWindowMinutes: Int by prefOption(KEY_DEDUP_MINUTES, AUTO_REPEAT_DEFAULT_DEDUP_MINUTES)
 
     /** 触发后延迟多久再发送(秒)。 */
     var repeatDelaySeconds: Int by prefOption(KEY_DELAY_SECONDS, AUTO_REPEAT_DEFAULT_DELAY_SECONDS)
@@ -240,8 +240,8 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             repeatDelaySeconds.coerceIn(AUTO_REPEAT_MIN_DELAY_SECONDS, AUTO_REPEAT_MAX_DELAY_SECONDS) * 1000L,
         )
         val excludeEntries = excludeKeywordEntries
-        val dedupWindowMillis = dedupWindowHours
-            .coerceIn(AUTO_REPEAT_MIN_DEDUP_HOURS, AUTO_REPEAT_MAX_DEDUP_HOURS) * 3_600_000L
+        val dedupWindowMillis = dedupWindowMinutes
+            .coerceIn(AUTO_REPEAT_MIN_DEDUP_MINUTES, AUTO_REPEAT_MAX_DEDUP_MINUTES) * 60_000L
         val now = System.currentTimeMillis()
         val shouldRepeat = synchronized(lock) {
             // 宿主可能重复插入同一行, 先按消息标识去重, 避免把一条消息算成两条。
@@ -384,11 +384,11 @@ fun showAutoRepeatDialog(context: Context) {
             )
         }
         var excludeEntries by remember { mutableStateOf(AutoRepeat.excludeKeywordEntries) }
-        var dedupHours by remember {
+        var dedupMinutes by remember {
             mutableIntStateOf(
-                AutoRepeat.dedupWindowHours.coerceIn(
-                    AUTO_REPEAT_MIN_DEDUP_HOURS,
-                    AUTO_REPEAT_MAX_DEDUP_HOURS,
+                AutoRepeat.dedupWindowMinutes.coerceIn(
+                    AUTO_REPEAT_MIN_DEDUP_MINUTES,
+                    AUTO_REPEAT_MAX_DEDUP_MINUTES,
                 )
             )
         }
@@ -550,14 +550,14 @@ fun showAutoRepeatDialog(context: Context) {
                         IntNumberPickerWidget(
                             title = stringResource(R.string.auto_repeat_dedup_title),
                             description = stringResource(R.string.auto_repeat_dedup_description),
-                            value = dedupHours,
-                            startInt = AUTO_REPEAT_MIN_DEDUP_HOURS,
-                            endInt = AUTO_REPEAT_MAX_DEDUP_HOURS,
+                            value = dedupMinutes,
+                            startInt = AUTO_REPEAT_MIN_DEDUP_MINUTES,
+                            endInt = AUTO_REPEAT_MAX_DEDUP_MINUTES,
                             stepSize = 1,
                             valueSuffix = stringResource(R.string.auto_repeat_dedup_suffix),
                             onValueChange = { value ->
-                                dedupHours = value
-                                AutoRepeat.dedupWindowHours = value
+                                dedupMinutes = value
+                                AutoRepeat.dedupWindowMinutes = value
                             },
                         )
                     }
