@@ -379,11 +379,6 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                         } else {
                             null
                         },
-                        cause = when (trigger) {
-                            ReplyTrigger.AT -> AiChat.ReplyCause.AT
-                            ReplyTrigger.QUOTE -> AiChat.ReplyCause.QUOTE
-                            ReplyTrigger.NAME -> AiChat.ReplyCause.NAME
-                        },
                     )
                 }.onFailure {
                     WeLogger.w(TAG, "failed to generate reply for $talker", it)

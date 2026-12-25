@@ -436,7 +436,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         persona: String = "",
         contextCount: Int? = null,
         quotedText: String? = null,
-        cause: ReplyCause? = null,
     ): String? {
         val config = snapshot()
         if (config.apiKey.isBlank()) return null
@@ -448,7 +447,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             triggerSender = sender,
             triggerText = triggerText,
             bubble = false,
-            cause = cause,
+            atReply = quotedText == null,
             quotedText = quotedText,
         )
         return ask(config, messages)
@@ -497,7 +496,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         triggerSender: String,
         triggerText: String,
         bubble: Boolean,
-        cause: ReplyCause? = null,
+        atReply: Boolean = false,
         quotedText: String? = null,
     ): List<LlmMessage> {
         val isGroup = talker.isGroupChatWxId
@@ -543,23 +542,13 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             -1
         }
 
-        val triggerMarker = cause?.marker
         val conversation = history.mapIndexedNotNull { index, message ->
             if (message.typeCode != TEXT_MESSAGE_TYPE) return@mapIndexedNotNull null
             val text = (if (isGroup) message.content.stripWxId() else message.content).trim()
             if (text.isEmpty()) return@mapIndexedNotNull null
             val role = if (message.isSend == 1) LlmRole.ASSISTANT else LlmRole.USER
             val body = if (isGroup) "${speakerOf(message)}：$text" else text
-            val marker = when {
-                index == triggerIndex -> triggerMarker
-                // 群友之间的聊天只当背景; 另外 @ 过我、喊过我昵称的消息也标出来,
-                // 让模型看得清「谁在找我」, 而不是把别人的闲聊当成在对它说话。
-                message.isSend == 1 || !isGroup -> null
-                isMentioningMe(talker, text) -> ReplyCause.AT.marker
-                isNameMentioned(talker, text) -> ReplyCause.NAME.marker
-                else -> null
-            }
-            LlmMessage(role, marker.orEmpty() + body)
+            LlmMessage(role, if (atReply && index == triggerIndex) AT_REPLY_MARKER + body else body)
         }.toMutableList()
 
         val senderName = if (isGroup) memberName(triggerSender) else conversationName
@@ -569,7 +558,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             val body = if (isGroup) "$senderName：$triggerText" else triggerText
             conversation += LlmMessage(
                 LlmRole.USER,
-                triggerMarker.orEmpty() + body,
+                if (atReply) AT_REPLY_MARKER + body else body,
             )
         }
 
@@ -580,7 +569,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 conversationName = conversationName,
                 isGroup = isGroup,
                 bubble = bubble,
-                cause = cause,
+                atReply = atReply,
                 triggerSenderName = senderName,
                 quotedText = quotedText,
             ),
@@ -593,7 +582,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         conversationName: String,
         isGroup: Boolean,
         bubble: Boolean,
-        cause: ReplyCause?,
+        atReply: Boolean,
         triggerSenderName: String,
         quotedText: String? = null,
     ): String {
@@ -613,21 +602,11 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             append("\n4. 不要使用 Markdown、列表或标题，可以用表情。")
             append("\n5. 像真人闲聊：可以用短句、语气词（哈哈、嗯、确实、可以啊），不必每句都完整。")
             append("\n6. 被 @ 或被引用时，直接回应对方那一句，不要答非所问。")
-            if (cause != null) {
-                append("\n\n群友「$triggerSenderName」")
-                append(
-                    when (cause) {
-                        ReplyCause.AT -> "刚在 @ 你。"
-                        ReplyCause.QUOTE -> "刚引用了你之前的一条消息，并在跟你说上面那句话。"
-                        ReplyCause.NAME -> "刚在群里喊了你的昵称，是在找你。"
-                    }
-                )
-                append("上下文里带【@我】【引用我】【叫我】标记的，才是直接找你说话的消息；")
-                append("没有标记的是群友之间在聊他们自己的事。")
+            if (atReply) {
+                append("\n\n现在群友「$triggerSenderName」刚在 @ 你。带「@我」标记的那条就是 @ 你的消息，其余是按时间排列的上下文。")
                 append("\n回复前先看清楚：")
-                append("\n- 本次要回的就是那条带${cause.marker}的消息，其他带标记的消息只是背景，不要把它们串成一句话。")
-                append("\n- 没有标记的聊天只当上下文：不要回应里面的第三人，也不要把其中的话当成对你说的。")
-                append("\n- 这句话是在跟谁说、在聊哪件事；别人同时在聊别的话题时，不要混进来。")
+                append("\n- 只有明确 @ 你的那条才是在叫你；其他人聊天里出现的普通词语（哪怕和你的昵称一样）只是正常说话用词，不是在称呼你，也不要把它当成名字写进回复。")
+                append("\n- 这条消息是在跟谁说、在聊哪件事；上下文里别人同时在聊别的话题时，不要混进来。")
                 append("\n- 如果这句话是在接上面某个人说的内容，就顺着被接的那件事回应，不要答非所问。")
             }
             if (bubble) {
@@ -872,15 +851,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     private val GROUP_SENDER_REGEX = Regex("""^([^:\n]+):\n""")
 
-    /**
-     * 这次回复的触发原因。上下文里用 [marker] 标出「直接找我」的消息,
-     * 让模型分得清谁在叫它、谁只是群友之间闲聊。
-     */
-    enum class ReplyCause(val marker: String) {
-        AT("【@我】"),
-        QUOTE("【引用我】"),
-        NAME("【叫我】"),
-    }
+    /** 「艾特回复」在上下文里标出被 @ 的那条消息, 让模型分清要回哪一句。 */
+    private const val AT_REPLY_MARKER = "【@我】"
 
     private val AT_USER_LIST_REGEX = Regex("""<atuserlist>\s*(?:<!\[CDATA\[)?([^<\]]*)""")
 
