@@ -405,17 +405,31 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
                 return
             }
 
-            // 红包个数在 nativeurl 的 total_num 查询参数里(不是 XML 子节点); 取不到时不拦截, 避免误杀。
-            val totalShares = uri.getQueryParameter("total_num")?.toIntOrNull()
+            // 红包个数在 nativeurl 的 total_num 查询参数里; 有的红包 nativeurl 不带,
+            // 但 <url> 里带 (偶尔才在 XML 子节点里), 三处都试一遍。
+            val totalShares = listOf(nativeUrl, extractXmlParam(xmlContent, "url"))
+                .asSequence()
+                .mapNotNull { it.toUri().getQueryParameter("total_num")?.toIntOrNull() }
+                .firstOrNull()
                 ?: extractXmlParam(xmlContent, "total_num").toIntOrNull()
             // 专属红包固定只有 1 个名额, 且只有 exclusive_recv_username 指定的那个人能领;
             // 它不该被「最少红包个数」挡掉, 否则永远抢不到。
             val isExclusive = extractXmlParam(xmlContent, "exclusive_recv_username").isNotEmpty()
             if (isExclusive) {
                 WeLogger.i(TAG, "exclusive packet in $talker: bypassing minimum shares")
-            } else if (settings.minShares.enabled && totalShares != null) {
+            } else if (settings.minShares.enabled) {
                 val minShares = settings.minShares.minShares.toIntOrNull() ?: 0
-                if (minShares > 0 && totalShares < minShares) {
+                if (minShares > 0 && totalShares == null) {
+                    // 个数拿不到时按「不满足」处理: 以前这里放行, 于是不带 total_num 的新格式红包
+                    // 会整个绕过个数过滤。
+                    WeLogger.i(
+                        TAG,
+                        "skipping packet in $talker: share count unknown, minimum is $minShares " +
+                            "(nativeUrl=$nativeUrl)",
+                    )
+                    return
+                }
+                if (minShares > 0 && totalShares != null && totalShares < minShares) {
                     WeLogger.i(TAG, "skipping packet in $talker: $totalShares shares < minimum $minShares")
                     return
                 }
