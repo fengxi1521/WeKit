@@ -3664,6 +3664,10 @@
     <string name="payment_red_packet_pause_invalid_seconds">暫停時長需大於 0 秒</string>
     <string name="payment_red_packet_delay">延遲搶紅包</string>
     <string name="payment_red_packet_immediate">收到後立即搶紅包</string>
+    <string name="payment_red_packet_big_shares_title">大包延遲門檻（個）</string>
+    <string name="payment_red_packet_big_delay_base_ms">大包基礎延遲（毫秒）</string>
+    <string name="payment_red_packet_big_delay_random_ms">大包隨機延遲（毫秒）</string>
+    <string name="payment_red_packet_big_delay_random_min_ms">大包額外延遲最小值（毫秒）</string>
     <string name="payment_red_packet_notification">搶到後通知</string>
     <string name="payment_red_packet_notification_enabled">顯示搶到的金額與來源</string>
     <string name="payment_red_packet_auto_reply">搶到後自動回覆</string>

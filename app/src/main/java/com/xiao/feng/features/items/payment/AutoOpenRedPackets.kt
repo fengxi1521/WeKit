@@ -451,7 +451,7 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
             )
             currentRedPacketMap[sendId] = info
 
-            val delayTime = settings.delayMillis()
+            val delayTime = settings.delayMillis(totalShares)
             WeLogger.i(TAG, "resolved delay: ${delayTime}ms talker=$talker (sendId=$sendId)")
 
             if (delayTime <= 0L) {

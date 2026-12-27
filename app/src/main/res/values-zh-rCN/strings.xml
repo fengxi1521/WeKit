@@ -3752,6 +3752,10 @@
     <string name="payment_red_packet_min_shares_summary">只抢不少于 %1$s 个的红包</string>
     <string name="payment_red_packet_min_shares_unrestricted">不限红包个数</string>
     <string name="payment_red_packet_min_shares_value">最少个数</string>
+    <string name="payment_red_packet_big_shares_title">大包延迟阈值（个）</string>
+    <string name="payment_red_packet_big_delay_base_ms">大包基础延迟（毫秒）</string>
+    <string name="payment_red_packet_big_delay_random_ms">大包随机延迟（毫秒）</string>
+    <string name="payment_red_packet_big_delay_random_min_ms">大包额外延迟最小值（毫秒）</string>
     <string name="payment_red_packet_min_shares_invalid">红包个数必须大于 0</string>
     <string name="payment_red_packet_receive_mode">领取方式</string>
     <string name="payment_red_packet_network_default">网络直发 (默认)</string>

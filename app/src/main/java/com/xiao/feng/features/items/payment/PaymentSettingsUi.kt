@@ -435,11 +435,13 @@ fun SegmentedColumnScope.delayItems(
     @androidx.annotation.StringRes baseTitleRes: Int = R.string.automation_base_delay_ms,
     @androidx.annotation.StringRes randomTitleRes: Int = R.string.automation_random_delay_ms,
     @androidx.annotation.StringRes randomMinTitleRes: Int = R.string.automation_extra_delay_min_ms,
+    /** 同一页面要摆两组延迟时必须区分 LazyColumn 的 item key。 */
+    keyPrefix: String = "delay",
 ) {
     val digitFilter: (String) -> String = { it.filter(Char::isDigit).take(maxDigits) }
     val onMinChange = onRandomMinChange
 
-    item(key = "delay_base", animatedVisibility = visible) {
+    item(key = "${keyPrefix}_base", animatedVisibility = visible) {
         val baseTitle = stringResource(baseTitleRes)
         PaymentValueRow(
             title = baseTitle,
@@ -460,7 +462,7 @@ fun SegmentedColumnScope.delayItems(
         )
     }
     if (onMinChange != null) {
-        item(key = "delay_random_min", animatedVisibility = visible) {
+        item(key = "${keyPrefix}_random_min", animatedVisibility = visible) {
             val minTitle = stringResource(randomMinTitleRes)
             PaymentValueRow(
                 title = minTitle,
@@ -481,7 +483,7 @@ fun SegmentedColumnScope.delayItems(
             )
         }
     }
-    item(key = "delay_random", animatedVisibility = visible) {
+    item(key = "${keyPrefix}_random", animatedVisibility = visible) {
         val randomTitle = stringResource(randomTitleRes)
         PaymentValueRow(
             title = randomTitle,

@@ -3713,6 +3713,10 @@
     <string name="payment_red_packet_min_shares_summary">Only grab packets with at least %1$s shares</string>
     <string name="payment_red_packet_min_shares_unrestricted">Any number of shares</string>
     <string name="payment_red_packet_min_shares_value">Minimum shares</string>
+    <string name="payment_red_packet_big_shares_title">Big packet threshold (shares)</string>
+    <string name="payment_red_packet_big_delay_base_ms">Big packet base delay (ms)</string>
+    <string name="payment_red_packet_big_delay_random_ms">Big packet random delay (ms)</string>
+    <string name="payment_red_packet_big_delay_random_min_ms">Big packet extra delay min (ms)</string>
     <string name="payment_red_packet_min_shares_invalid">Minimum shares must be greater than 0</string>
     <string name="payment_red_packet_receive_mode">Receive method</string>
     <string name="payment_red_packet_network_default">Direct network request (default)</string>
