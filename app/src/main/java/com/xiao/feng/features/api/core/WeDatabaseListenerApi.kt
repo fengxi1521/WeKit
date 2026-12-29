@@ -122,9 +122,58 @@ object WeDatabaseListenerApi : ApiFeature() {
 
     // ==================== Insert Hook ====================
 
+    /**
+     * 防护检测「钩子收敛」。关闭时入库分发与引入防护检测之前完全一致; 开启后才跳过同一条插入的
+     * 重复分发与每条消息的诊断日志。
+     */
+    @Volatile
+    private var insertConvergence = false
+
+    @Volatile
+    private var insertConvergenceReadAtNanos = 0L
+
+    private fun isInsertConvergenceEnabled(): Boolean {
+        val now = System.nanoTime()
+        if (now - insertConvergenceReadAtNanos < 1_000_000_000L) return insertConvergence
+        // 时间戳先于实际读取更新, 避免偏好初始化期间由入库回调触发的递归读取。
+        insertConvergenceReadAtNanos = now
+        insertConvergence = runCatching {
+            Preferences.protectionGuard && Preferences.protectionHookConvergence
+        }.getOrDefault(false)
+        return insertConvergence
+    }
+
+    // compat 与常规 SQLiteDatabase 会对同一条插入各分发一次, 两次回调几乎必然背靠背发生在同一线程,
+    // 且传入同一个 ContentValues 实例 (宿主每插一行都会新建一个), 因此按实例 + 时间窗去重是安全的。
+    private const val DUPLICATE_DISPATCH_WINDOW_NANOS = 50_000_000L
+
+    private class InsertDispatch(
+        val threadId: Long,
+        val table: String,
+        val valuesIdentity: Int,
+        val atNanos: Long,
+    )
+
+    @Volatile
+    private var lastInsertDispatch: InsertDispatch? = null
+
+    private fun isDuplicateInsert(table: String, values: ContentValues): Boolean {
+        val now = System.nanoTime()
+        val threadId = Thread.currentThread().id
+        val valuesIdentity = System.identityHashCode(values)
+        val last = lastInsertDispatch
+        lastInsertDispatch = InsertDispatch(threadId, table, valuesIdentity, now)
+        return last != null &&
+            last.threadId == threadId &&
+            last.table == table &&
+            last.valuesIdentity == valuesIdentity &&
+            now - last.atNanos < DUPLICATE_DISPATCH_WINDOW_NANOS
+    }
+
     private fun hookDatabaseInsert() {
         hookInsertOn("com.tencent.wcdb.database.SQLiteDatabase")
-        // 部分版本的消息(尤其 appmsg/引用)走 compat 实现, 两个类都挂上; 重复分发由各功能自己去重。
+        // 部分版本的消息(尤其 appmsg/引用)走 compat 实现, 两个类都挂上; 防护检测开启「钩子收敛」后
+        // 由 [isDuplicateInsert] 统一去重, 关闭时仍交给各功能自己去重。
         runCatching { hookInsertOn("com.tencent.wcdb.compat.SQLiteDatabase") }
             .onFailure { WeLogger.w(TAG, "compat insert hook failed", it) }
     }
@@ -148,8 +197,12 @@ object WeDatabaseListenerApi : ApiFeature() {
         result: Any?,
     ) {
         try {
+            val convergence = isInsertConvergenceEnabled()
+            if (convergence && isDuplicateInsert(table, values)) return
+
             // 诊断: 记录应用消息 (含引用) 的入库, 用于确认引用消息是否进入当前进程。
-            if (table == "message") {
+            // 收敛模式下这条日志只在详细日志开关打开时才做: 每条 appmsg 都拼字符串 + 写 logcat 太贵。
+            if (table == "message" && (!convergence || Preferences.verboseLog)) {
                 val type = values.getAsInteger("type") ?: -1
                 val content = values.getAsString("content")
                 val hasRefer = content?.contains("<refermsg") == true
@@ -167,7 +220,14 @@ object WeDatabaseListenerApi : ApiFeature() {
             if (insertListeners.isEmpty()) return
 
             logWithStack("Insert", table, args, result)
-            insertListeners.forEach { it.onInsert(table, values) }
+            // 各功能彼此独立: 一个监听器抛异常不能带走后面的监听器。
+            insertListeners.forEach { listener ->
+                try {
+                    listener.onInsert(table, values)
+                } catch (e: Throwable) {
+                    WeLogger.e(TAG, "insert listener ${listener.javaClass.name} failed", e)
+                }
+            }
         } catch (e: Throwable) {
             WeLogger.e(TAG, "Insert dispatch failed", e)
         }

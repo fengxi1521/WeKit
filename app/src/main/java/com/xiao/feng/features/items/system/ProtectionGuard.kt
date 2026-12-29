@@ -30,6 +30,7 @@ object ProtectionGuard : ClickableFeature() {
             Preferences.protectionInitialized = true
             Preferences.protectionLogReduction = true
             Preferences.protectionTraceCleanup = true
+            Preferences.protectionHookConvergence = true
         }
         Preferences.protectionGuard = true
         WeLogger.syncLogWritePolicy()

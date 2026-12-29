@@ -316,6 +316,9 @@
     <string name="protection_guard_log_reduction_summary">Keep only warnings and errors in the log file; informational records still go to logcat</string>
     <string name="protection_guard_diagnostic_title">Diagnostic mode</string>
     <string name="protection_guard_diagnostic_summary">Temporarily restore full logging. Overrides log trimming and trace cleanup, so turn it on only while troubleshooting</string>
+    <string name="protection_guard_hook_section">Message hooks</string>
+    <string name="protection_guard_hook_convergence_title">Converge hooks</string>
+    <string name="protection_guard_hook_convergence_summary">Dispatch each message insert once and skip per-message diagnostic logs; occasional misses become slightly more likely</string>
     <string name="protection_guard_trace_section">Runtime traces</string>
     <string name="protection_guard_trace_cleanup_title">Clean runtime traces</string>
     <string name="protection_guard_trace_cleanup_summary">Keep no run logs inside the WeChat data directory, and delete existing log files as soon as this is enabled</string>

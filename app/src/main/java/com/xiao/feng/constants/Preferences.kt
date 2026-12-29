@@ -15,6 +15,7 @@ object Preferences {
     const val PROTECTION_LOG_REDUCTION = "protection_log_reduction"
     const val PROTECTION_DIAGNOSTIC = "protection_diagnostic"
     const val PROTECTION_TRACE_CLEANUP = "protection_trace_cleanup"
+    const val PROTECTION_HOOK_CONVERGENCE = "protection_hook_convergence"
     const val SHOW_STARTUP_TOAST = "toast_startup"
     const val MATCH_GENERIC_WXID_EXP = "match_generic_wxid"
     const val UI_LANGUAGE = "ui_language"
@@ -48,6 +49,7 @@ object Preferences {
     var protectionLogReduction by prefOption(PROTECTION_LOG_REDUCTION, false)
     var protectionDiagnostic by prefOption(PROTECTION_DIAGNOSTIC, false)
     var protectionTraceCleanup by prefOption(PROTECTION_TRACE_CLEANUP, false)
+    var protectionHookConvergence by prefOption(PROTECTION_HOOK_CONVERGENCE, false)
     var showStartupToast by prefOption(SHOW_STARTUP_TOAST, false)
 
     // ALWAYS check whether sender is group chat!!!

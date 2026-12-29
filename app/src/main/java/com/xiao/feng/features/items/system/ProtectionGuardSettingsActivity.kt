@@ -18,6 +18,7 @@ import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Article
 import com.composables.icons.materialsymbols.outlined.Delete_sweep
 import com.composables.icons.materialsymbols.outlined.Frame_bug
+import com.composables.icons.materialsymbols.outlined.Tune
 import com.xiao.feng.R
 import com.xiao.feng.constants.Preferences
 import com.xiao.feng.i18n.LocaleResourceMode
@@ -51,6 +52,7 @@ private fun ProtectionGuardSettingsScreen(onBack: () -> Unit) {
     var logReduction by remember { mutableStateOf(Preferences.protectionLogReduction) }
     var diagnostic by remember { mutableStateOf(Preferences.protectionDiagnostic) }
     var traceCleanup by remember { mutableStateOf(Preferences.protectionTraceCleanup) }
+    var hookConvergence by remember { mutableStateOf(Preferences.protectionHookConvergence) }
 
     SettingsScaffold(
         title = stringResource(R.string.feature_protection_guard_name),
@@ -82,6 +84,23 @@ private fun ProtectionGuardSettingsScreen(onBack: () -> Unit) {
                         onCheckedChange = {
                             diagnostic = it
                             WeLogger.setDiagnosticModeEnabled(it)
+                        },
+                    )
+                }
+            }
+        }
+        item {
+            SegmentedColumn(title = stringResource(R.string.protection_guard_hook_section)) {
+                item {
+                    SwitchWidget(
+                        icon = MaterialSymbols.Outlined.Tune,
+                        title = stringResource(R.string.protection_guard_hook_convergence_title),
+                        description = stringResource(R.string.protection_guard_hook_convergence_summary),
+                        enabled = masterOn,
+                        checked = hookConvergence,
+                        onCheckedChange = {
+                            hookConvergence = it
+                            Preferences.protectionHookConvergence = it
                         },
                     )
                 }
