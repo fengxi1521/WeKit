@@ -310,6 +310,14 @@
     <string name="settings_startup_toast_summary">Show a toast after all features finish loading</string>
     <string name="settings_generic_wxid_title">Allow nonstandard IDs when removing WeChat ID prefixes from messages</string>
     <string name="settings_generic_wxid_summary">Allow IDs without the wxid_ prefix. This may accidentally modify original message content (experimental).</string>
+    <string name="protection_guard_log_section">Logging</string>
+    <string name="protection_guard_log_reduction_title">Trim logs</string>
+    <string name="protection_guard_log_reduction_summary">Keep only warnings and errors in the log file; informational records still go to logcat</string>
+    <string name="protection_guard_diagnostic_title">Diagnostic mode</string>
+    <string name="protection_guard_diagnostic_summary">Temporarily restore full logging. Overrides log trimming and trace cleanup, so turn it on only while troubleshooting</string>
+    <string name="protection_guard_trace_section">Runtime traces</string>
+    <string name="protection_guard_trace_cleanup_title">Clean runtime traces</string>
+    <string name="protection_guard_trace_cleanup_summary">Keep no run logs inside WeChat's data directory, and delete existing log files as soon as this is enabled</string>
     <string name="settings_section_configuration">Configuration</string>
     <string name="settings_clear_config_title">Clear data</string>
     <string name="settings_clear_config_summary">Delete all module data, scripts, extensions and caches</string>
@@ -1246,6 +1254,8 @@
     <string name="feature_prevent_module_data_deletion_description">Prevent WeChat "Settings → Storage → Cleanup" from deleting module data</string>
     <string name="feature_prevent_xposed_detection_name">Disable WeChat from detecting Xposed</string>
     <string name="feature_prevent_xposed_detection_description">Prevent WeChat from detecting the existence of Xposed framework</string>
+    <string name="feature_protection_guard_name">Protection hardening</string>
+    <string name="feature_protection_guard_description">Reduce the traces the module leaves inside WeChat. Stability and fault tolerance drop a little.</string>
     <string name="feature_qr_code_record_name">QR code scanning record</string>
     <string name="feature_qr_code_record_description">Save scanned codes and reopen them in WeChat</string>
     <string name="feature_remove_article_ads_name">Remove article ads</string>

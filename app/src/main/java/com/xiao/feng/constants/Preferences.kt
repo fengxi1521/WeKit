@@ -6,6 +6,13 @@ object Preferences {
 
     const val VERBOSE_LOG = "verbose_log"
     const val RUN_LOG = "run_log"
+
+    // 防护检测: 主开关关闭时下面几项一律不生效, 模块行为与开启前完全一致。
+    // 主开关本身由功能对象的启用状态持久化, 这里只是给日志层看的镜像。
+    const val PROTECTION_GUARD = "protection_guard"
+    const val PROTECTION_LOG_REDUCTION = "protection_log_reduction"
+    const val PROTECTION_DIAGNOSTIC = "protection_diagnostic"
+    const val PROTECTION_TRACE_CLEANUP = "protection_trace_cleanup"
     const val SHOW_STARTUP_TOAST = "toast_startup"
     const val MATCH_GENERIC_WXID_EXP = "match_generic_wxid"
     const val UI_LANGUAGE = "ui_language"
@@ -33,6 +40,11 @@ object Preferences {
 
     var verboseLog by prefOption(VERBOSE_LOG, false)
     var runLog by prefOption(RUN_LOG, true)
+
+    var protectionGuard by prefOption(PROTECTION_GUARD, false)
+    var protectionLogReduction by prefOption(PROTECTION_LOG_REDUCTION, false)
+    var protectionDiagnostic by prefOption(PROTECTION_DIAGNOSTIC, false)
+    var protectionTraceCleanup by prefOption(PROTECTION_TRACE_CLEANUP, false)
     var showStartupToast by prefOption(SHOW_STARTUP_TOAST, false)
 
     // ALWAYS check whether sender is group chat!!!

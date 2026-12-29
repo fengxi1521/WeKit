@@ -281,6 +281,14 @@
     <string name="settings_startup_toast_summary">全部功能加载完成后显示 Toast 提示</string>
     <string name="settings_generic_wxid_title">清理消息内容微信 ID 前缀时允许非标准 ID</string>
     <string name="settings_generic_wxid_summary">允许处理不带 wxid_ 前缀的微信 ID，可能导致误伤消息原始内容（实验性）</string>
+    <string name="protection_guard_log_section">日志</string>
+    <string name="protection_guard_log_reduction_title">日志降噪</string>
+    <string name="protection_guard_log_reduction_summary">日志文件只保留告警与错误，普通信息仍输出到 logcat 但不落盘</string>
+    <string name="protection_guard_diagnostic_title">诊断模式</string>
+    <string name="protection_guard_diagnostic_summary">临时恢复完整日志，同时覆盖日志降噪与运行痕迹清理，仅在排查问题时打开</string>
+    <string name="protection_guard_trace_section">运行痕迹</string>
+    <string name="protection_guard_trace_cleanup_title">运行痕迹清理</string>
+    <string name="protection_guard_trace_cleanup_summary">不在微信数据目录里保留任何运行日志，打开时立即删除已有日志文件</string>
     <string name="settings_section_configuration">配置</string>
     <string name="settings_clear_config_title">清除数据</string>
     <string name="settings_clear_config_summary">删除模块数据库、脚本、扩展包、缓存和临时文件</string>
@@ -1207,6 +1215,8 @@
     <string name="feature_prevent_module_data_deletion_description">阻止微信「设置 → 存储空间 → 清理」删除模块数据</string>
     <string name="feature_prevent_xposed_detection_name">禁止微信检测 Xposed</string>
     <string name="feature_prevent_xposed_detection_description">防止微信检测 Xposed 框架是否存在</string>
+    <string name="feature_protection_guard_name">防护检测</string>
+    <string name="feature_protection_guard_description">减少模块在微信里留下的痕迹，开启后稳定性与容错会略微下降</string>
     <string name="feature_qr_code_record_name">二维码扫描记录</string>
     <string name="feature_qr_code_record_description">记录二维码内容，并通过微信重新打开</string>
     <string name="feature_remove_article_ads_name">去除文章广告</string>

@@ -40,6 +40,8 @@ object WeLogger {
         ) : WriteTask
 
         class Flush(val completed: CountDownLatch) : WriteTask
+
+        class Purge(val completed: CountDownLatch) : WriteTask
     }
 
     /**
@@ -61,9 +63,7 @@ object WeLogger {
     private fun getOrRotateWriter(logDate: LocalDate): FileWriter? {
         if (writer != null && currentLogDate == logDate) return writer
 
-        writer?.runCatching { close() }
-        writer = null
-        currentLogDate = null
+        closeWriter()
 
         val logsDir = runCatching {
             (KnownPaths.moduleRoot / "logs").createDirsSafe()
@@ -80,6 +80,26 @@ object WeLogger {
                 currentLogDate = logDate
             }
         }.getOrNull()
+    }
+
+    private fun closeWriter() {
+        writer?.runCatching { close() }
+        writer = null
+        currentLogDate = null
+    }
+
+    /** 删除全部运行日志文件, 保留日志目录本身。必须在写线程里调用。 */
+    private fun deleteRunLogFiles() {
+        val logsDir = runCatching {
+            (KnownPaths.moduleRoot / "logs").createDirsSafe()
+        }.getOrNull() ?: return
+
+        runCatching {
+            logsDir.toFile().listFiles()?.forEach { file ->
+                val name = file.name
+                if (file.isFile && name.startsWith("xfeng-") && name.endsWith(".log")) file.delete()
+            }
+        }
     }
 
     private fun deleteOldLogs(logsDir: java.nio.file.Path) {
@@ -137,6 +157,16 @@ object WeLogger {
                         }
                         hasWrites = false
                     }
+
+                    is WriteTask.Purge -> {
+                        try {
+                            closeWriter()
+                            deleteRunLogFiles()
+                        } finally {
+                            task.completed.countDown()
+                        }
+                        hasWrites = false
+                    }
                 }
             }
 
@@ -146,6 +176,8 @@ object WeLogger {
     }
 
     private fun writeRecord(record: WriteTask.Record): Boolean {
+        // 运行痕迹清理/关闭日志时, 队列里残留的记录(以及并发写入者)也不能把文件重新建出来。
+        if (!currentLogPolicy().persist) return false
         val w = getOrRotateWriter(record.timestamp.toLocalDate()) ?: return false
         return runCatching {
             w.write(buildString {
@@ -191,8 +223,11 @@ object WeLogger {
     }
 
     private fun enqueue(record: WriteTask.Record) {
-        if (!isRunLogEnabled()) return
+        val policy = currentLogPolicy()
+        if (!policy.persist) return
         val isImportant = record.level == "E" || record.level == "W" || record.level == "A"
+        // 日志降噪只丢文件里的普通记录, logcat 的输出保持不变。
+        if (policy.reduced && !isImportant) return
         val hasRoom = isImportant || writeQueue.remainingCapacity() > RESERVED_IMPORTANT_CAPACITY
         if (!hasRoom || !writeQueue.offer(record)) {
             droppedRecords.incrementAndGet()
@@ -200,57 +235,128 @@ object WeLogger {
     }
 
     /**
-     * 运行日志开关。缓存的读取时间戳会先于实际读取更新, 避免 KvStore 初始化期间
-     * 由日志触发的递归读取。
+     * 日志落盘策略。日志调用频率极高, 不能每条都去读 KvStore, 因此整条策略每秒重算一次。
+     *
+     * @property persist 是否允许写文件
+     * @property reduced 是否只保留 W/E/A 三个级别
      */
-    @Volatile
-    private var runLogEnabled = true
-    @Volatile
-    private var runLogReadAtNanos = 0L
+    private class LogPolicy(val persist: Boolean, val reduced: Boolean)
 
-    private fun isRunLogEnabled(): Boolean {
-        val now = System.nanoTime()
-        if (now - runLogReadAtNanos < 1_000_000_000L) return runLogEnabled
-        runLogReadAtNanos = now
-        // 共享标记文件优先: 小程序 / xweb 等辅助进程可能读不到 Room 偏好, 但都能看到同一个文件。
-        if (runLogDisabledMarker?.exists() == true) {
-            runLogEnabled = false
-            return false
-        }
-        // 读取失败时按"关闭"处理: 辅助进程读不到偏好库时, 宁可少记日志, 也不能让用户关了还在写。
-        runLogEnabled = runCatching { Preferences.runLog }.getOrDefault(false)
-        return runLogEnabled
+    private const val LOG_POLICY_TTL_NANOS = 1_000_000_000L
+
+    @Volatile
+    private var logPolicy = LogPolicy(persist = true, reduced = false)
+    @Volatile
+    private var logPolicyReadAtNanos = 0L
+
+    private fun readLogPolicy(): LogPolicy {
+        val runLog = Preferences.runLog
+        val guard = Preferences.protectionGuard
+        val diagnostic = Preferences.protectionDiagnostic
+        // 防护检测的「运行痕迹」会彻底停掉文件日志, 但诊断模式是排查时的强制恢复。
+        val persist = runLog && (!guard || diagnostic || !Preferences.protectionTraceCleanup)
+        val reduced = guard && Preferences.protectionLogReduction && !diagnostic
+        return LogPolicy(persist, reduced)
     }
 
-    private val runLogDisabledMarker: java.io.File?
+    private fun currentLogPolicy(): LogPolicy {
+        val now = System.nanoTime()
+        if (now - logPolicyReadAtNanos < LOG_POLICY_TTL_NANOS) return logPolicy
+        // 时间戳先于实际读取更新, 避免 KvStore 初始化期间由日志触发的递归读取。
+        logPolicyReadAtNanos = now
+        // 共享标记文件优先: 小程序 / xweb 等辅助进程可能读不到 Room 偏好, 但都能看到同一个文件。
+        if (logWriteDisabledMarker?.exists() == true) {
+            logPolicy = LogPolicy(persist = false, reduced = false)
+            return logPolicy
+        }
+        // 读取失败时按"关闭"处理: 辅助进程读不到偏好库时, 宁可少记日志, 也不能让用户关了还在写。
+        logPolicy = runCatching { readLogPolicy() }
+            .getOrElse { LogPolicy(persist = false, reduced = false) }
+        return logPolicy
+    }
+
+    private val logWriteDisabledMarker: java.io.File?
         get() = runCatching {
             (KnownPaths.moduleRoot / "logs").createDirsSafe()
                 .resolve(".run_log_disabled").toFile()
         }.getOrNull()
 
     /**
+     * 把当前策略写进共享标记文件并刷新缓存。
+     *
+     * 偏好读取失败时直接返回: 否则辅助进程会误建标记文件, 把整个模块的文件日志全部关掉。
+     */
+    fun syncLogWritePolicy() {
+        val policy = runCatching { readLogPolicy() }.getOrNull() ?: return
+        runCatching {
+            val marker = logWriteDisabledMarker ?: return@runCatching
+            if (policy.persist) marker.delete() else marker.createNewFile()
+        }
+        logPolicy = policy
+        logPolicyReadAtNanos = System.nanoTime()
+    }
+
+    /**
      * 设置运行日志开关。除写入偏好外还维护共享标记文件, 让读不到偏好库的辅助进程也能立即停止写日志。
      */
     fun setRunLogEnabled(enabled: Boolean) {
         Preferences.runLog = enabled
-        runLogEnabled = enabled
-        runLogReadAtNanos = System.nanoTime()
-        runCatching {
-            val marker = runLogDisabledMarker ?: return@runCatching
-            if (enabled) marker.delete() else marker.createNewFile()
+        syncLogWritePolicy()
+    }
+
+    /** 防护检测「日志降噪」: 只保留 W/E/A, 其余记录仍然进 logcat 但不落文件。 */
+    fun setLogReductionEnabled(enabled: Boolean) {
+        Preferences.protectionLogReduction = enabled
+        syncLogWritePolicy()
+    }
+
+    /** 防护检测「诊断模式」: 临时恢复完整日志, 同时覆盖日志降噪与运行痕迹清理。 */
+    fun setDiagnosticModeEnabled(enabled: Boolean) {
+        Preferences.protectionDiagnostic = enabled
+        syncLogWritePolicy()
+    }
+
+    /** 防护检测「运行痕迹」: 打开后不再落任何运行日志, 并立即清理已有文件。 */
+    fun setTraceCleanupEnabled(enabled: Boolean) {
+        Preferences.protectionTraceCleanup = enabled
+        syncLogWritePolicy()
+        if (enabled) purgeLogFiles()
+    }
+
+    /**
+     * 删除全部运行日志文件并关闭当前句柄, 保留日志目录与共享标记文件。
+     *
+     * 清理排在写队列末尾, 保证先前排队的记录已经落盘、也不会被残留句柄重新写回到已删除的文件。
+     */
+    fun purgeLogFiles() {
+        if (Thread.currentThread() === writerThread) {
+            closeWriter()
+            deleteRunLogFiles()
+            return
+        }
+
+        val completed = CountDownLatch(1)
+        val task = WriteTask.Purge(completed)
+        val enqueued = try {
+            writeQueue.offer(task, FLUSH_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!enqueued) {
+            Log.w(TAG, "timed out while enqueueing log purge task")
+            return
+        }
+
+        try {
+            completed.await(FLUSH_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
     }
 
     /** 主进程启动时把持久化的开关同步到共享标记, 兼容升级前已关闭日志的用户。 */
-    fun reconcileRunLogMarker() {
-        val enabled = runCatching { Preferences.runLog }.getOrNull() ?: return
-        runCatching {
-            val marker = runLogDisabledMarker ?: return@runCatching
-            if (enabled) marker.delete() else marker.createNewFile()
-        }
-        runLogEnabled = enabled
-        runLogReadAtNanos = System.nanoTime()
-    }
+    fun reconcileLogWritePolicy() = syncLogWritePolicy()
 
     /**
      * Wait for all records currently queued, then flush the active writer. This is intentionally
