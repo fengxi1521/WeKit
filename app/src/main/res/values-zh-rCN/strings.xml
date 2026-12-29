@@ -281,6 +281,7 @@
     <string name="settings_startup_toast_summary">全部功能加载完成后显示 Toast 提示</string>
     <string name="settings_generic_wxid_title">清理消息内容微信 ID 前缀时允许非标准 ID</string>
     <string name="settings_generic_wxid_summary">允许处理不带 wxid_ 前缀的微信 ID，可能导致误伤消息原始内容（实验性）</string>
+    <string name="protection_guard_subtitle">主开关打开后下列项目才生效，关闭时模块行为与原来完全一致</string>
     <string name="protection_guard_log_section">日志</string>
     <string name="protection_guard_log_reduction_title">日志降噪</string>
     <string name="protection_guard_log_reduction_summary">日志文件只保留告警与错误，普通信息仍输出到 logcat 但不落盘</string>

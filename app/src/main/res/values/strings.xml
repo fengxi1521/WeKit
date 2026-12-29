@@ -310,6 +310,7 @@
     <string name="settings_startup_toast_summary">Show a toast after all features finish loading</string>
     <string name="settings_generic_wxid_title">Allow nonstandard IDs when removing WeChat ID prefixes from messages</string>
     <string name="settings_generic_wxid_summary">Allow IDs without the wxid_ prefix. This may accidentally modify original message content (experimental).</string>
+    <string name="protection_guard_subtitle">These items only take effect while the main switch is on; with it off the module behaves exactly as before</string>
     <string name="protection_guard_log_section">Logging</string>
     <string name="protection_guard_log_reduction_title">Trim logs</string>
     <string name="protection_guard_log_reduction_summary">Keep only warnings and errors in the log file; informational records still go to logcat</string>

@@ -10,6 +10,8 @@ object Preferences {
     // 防护检测: 主开关关闭时下面几项一律不生效, 模块行为与开启前完全一致。
     // 主开关本身由功能对象的启用状态持久化, 这里只是给日志层看的镜像。
     const val PROTECTION_GUARD = "protection_guard"
+    // 首次打开主开关时给子项播种默认值, 之后不再覆盖用户的选择。
+    const val PROTECTION_INITIALIZED = "protection_initialized"
     const val PROTECTION_LOG_REDUCTION = "protection_log_reduction"
     const val PROTECTION_DIAGNOSTIC = "protection_diagnostic"
     const val PROTECTION_TRACE_CLEANUP = "protection_trace_cleanup"
@@ -42,6 +44,7 @@ object Preferences {
     var runLog by prefOption(RUN_LOG, true)
 
     var protectionGuard by prefOption(PROTECTION_GUARD, false)
+    var protectionInitialized by prefOption(PROTECTION_INITIALIZED, false)
     var protectionLogReduction by prefOption(PROTECTION_LOG_REDUCTION, false)
     var protectionDiagnostic by prefOption(PROTECTION_DIAGNOSTIC, false)
     var protectionTraceCleanup by prefOption(PROTECTION_TRACE_CLEANUP, false)

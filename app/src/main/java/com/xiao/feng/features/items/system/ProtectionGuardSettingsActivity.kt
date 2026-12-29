@@ -46,13 +46,15 @@ class ProtectionGuardSettingsActivity : ComponentActivity() {
 
 @Composable
 private fun ProtectionGuardSettingsScreen(onBack: () -> Unit) {
+    // 主开关关闭时下列子项一律不生效, 因此整页按禁用态展示, 避免看起来能调其实没作用。
+    val masterOn = ProtectionGuard.isEnabled
     var logReduction by remember { mutableStateOf(Preferences.protectionLogReduction) }
     var diagnostic by remember { mutableStateOf(Preferences.protectionDiagnostic) }
     var traceCleanup by remember { mutableStateOf(Preferences.protectionTraceCleanup) }
 
     SettingsScaffold(
         title = stringResource(R.string.feature_protection_guard_name),
-        subtitle = stringResource(R.string.feature_protection_guard_description),
+        subtitle = stringResource(R.string.protection_guard_subtitle),
         onBack = onBack,
     ) {
         item {
@@ -62,6 +64,7 @@ private fun ProtectionGuardSettingsScreen(onBack: () -> Unit) {
                         icon = MaterialSymbols.Outlined.Article,
                         title = stringResource(R.string.protection_guard_log_reduction_title),
                         description = stringResource(R.string.protection_guard_log_reduction_summary),
+                        enabled = masterOn,
                         checked = logReduction,
                         onCheckedChange = {
                             logReduction = it
@@ -74,6 +77,7 @@ private fun ProtectionGuardSettingsScreen(onBack: () -> Unit) {
                         icon = MaterialSymbols.Outlined.Frame_bug,
                         title = stringResource(R.string.protection_guard_diagnostic_title),
                         description = stringResource(R.string.protection_guard_diagnostic_summary),
+                        enabled = masterOn,
                         checked = diagnostic,
                         onCheckedChange = {
                             diagnostic = it
@@ -90,6 +94,7 @@ private fun ProtectionGuardSettingsScreen(onBack: () -> Unit) {
                         icon = MaterialSymbols.Outlined.Delete_sweep,
                         title = stringResource(R.string.protection_guard_trace_cleanup_title),
                         description = stringResource(R.string.protection_guard_trace_cleanup_summary),
+                        enabled = masterOn,
                         checked = traceCleanup,
                         onCheckedChange = {
                             traceCleanup = it

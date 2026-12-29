@@ -25,8 +25,19 @@ object ProtectionGuard : ClickableFeature() {
     override val descriptionRes = R.string.feature_protection_guard_description
 
     override fun onEnable() {
+        // 第一次打开主开关时把子项播种成"防护生效"的状态, 之后不再覆盖用户自己的选择。
+        if (!Preferences.protectionInitialized) {
+            Preferences.protectionInitialized = true
+            Preferences.protectionLogReduction = true
+            Preferences.protectionTraceCleanup = true
+        }
         Preferences.protectionGuard = true
         WeLogger.syncLogWritePolicy()
+        // 运行痕迹清理生效期间不会再有新日志, 这里顺手清掉关闭期间留下的文件;
+        // 用户关掉这项, 或者用诊断模式临时恢复日志时, 已有的日志必须保留。
+        if (Preferences.protectionTraceCleanup && !Preferences.protectionDiagnostic) {
+            WeLogger.purgeLogFiles()
+        }
     }
 
     override fun onDisable() {
