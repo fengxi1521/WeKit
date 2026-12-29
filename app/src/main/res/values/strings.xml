@@ -318,7 +318,7 @@
     <string name="protection_guard_diagnostic_summary">Temporarily restore full logging. Overrides log trimming and trace cleanup, so turn it on only while troubleshooting</string>
     <string name="protection_guard_trace_section">Runtime traces</string>
     <string name="protection_guard_trace_cleanup_title">Clean runtime traces</string>
-    <string name="protection_guard_trace_cleanup_summary">Keep no run logs inside WeChat's data directory, and delete existing log files as soon as this is enabled</string>
+    <string name="protection_guard_trace_cleanup_summary">Keep no run logs inside the WeChat data directory, and delete existing log files as soon as this is enabled</string>
     <string name="settings_section_configuration">Configuration</string>
     <string name="settings_clear_config_title">Clear data</string>
     <string name="settings_clear_config_summary">Delete all module data, scripts, extensions and caches</string>
