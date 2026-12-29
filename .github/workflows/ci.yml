@@ -472,11 +472,13 @@ jobs:
         run: |
           COMMIT_COUNT=$(git rev-list --count HEAD)
           GIT_HASH=$(git rev-parse --short HEAD)
+          # 与 app/build.gradle.kts 的 versionRevisionBase / versionNameValue 保持一致
+          VERSION_NAME="1.0.$((COMMIT_COUNT - 2278))"
 
           cat > artifacts/update.json <<EOF
           {
             "versionCode": ${COMMIT_COUNT},
-            "versionName": "git+${GIT_HASH}",
+            "versionName": "${VERSION_NAME}",
             "commit": "${GIT_HASH}"
           }
           EOF
