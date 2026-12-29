@@ -68,20 +68,17 @@ val commitCount = providers.exec {
     commandLine("git", "rev-list", "--count", "HEAD")
 }.standardOutput.asText.map { it.trim().toInt() }
 
-/** 展示版本号 1.0.<修订号> 的 0 点提交数, 与 ci.yml 中的同名字面量保持一致。 */
-val versionRevisionBase = 2278
-
 // Keep the same short-hash width as xtask's module metadata.
 val gitHash = providers.exec {
     workingDir(rootProject.layout.projectDirectory)
     commandLine("git", "rev-parse", "--short=8", "HEAD")
 }.standardOutput.asText.map { it.trim() }
 
-// 展示用版本号 1.0.<修订号>: 修订号以 versionRevisionBase 为 0 点, 每次提交自动 +1,
+// 展示用版本号 1.0.<修订号>: 修订号以提交数 2278 为 0 点, 每次提交自动 +1,
 // 因此 1.0.1、1.0.2 会随提交顺序单调递增, 不需要手工维护。
-// 调整主/次版本号时, 这里与 .github/workflows/ci.yml 的 Generate update.json 步骤
-// 必须同时修改 (那边写的是同一组数字)。
-val versionNameValue = commitCount.map { "1.0.${it - versionRevisionBase}" }
+// 基线必须写成 lambda 内的字面量: 引用脚本对象会让 versionName 无法进入 configuration cache。
+// 调整主/次版本号时, 这里与 .github/workflows/ci.yml 的 Generate update.json 步骤必须同时修改。
+val versionNameValue = commitCount.map { "1.0.${it - 2278}" }
 
 android {
     namespace = libs.versions.namespace.get()
