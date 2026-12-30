@@ -55,9 +55,6 @@ object ScheduledMoments : ClickableFeature() {
     override val categoryIds = listOf(FeatureCategoryIds.MOMENTS)
     override val descriptionRes = R.string.feature_scheduled_moments_description
 
-    override val alwaysEnabled = true
-    override val noSwitchWidget = true
-
     override fun onEnable() = ScheduledMomentSchedule.install()
 
     override fun onDisable() = ScheduledMomentSchedule.uninstall()

@@ -150,9 +150,6 @@ object ScheduledMessages : ClickableFeature() {
     override val categoryIds = listOf(FeatureCategoryIds.CHAT)
     override val descriptionRes = R.string.feature_scheduled_messages_description
 
-    override val alwaysEnabled = true
-    override val noSwitchWidget = true
-
     override fun onEnable() = ScheduledMessageSchedule.install()
 
     override fun onDisable() = ScheduledMessageSchedule.uninstall()

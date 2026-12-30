@@ -69,9 +69,6 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
     override val categoryIds = listOf(FeatureCategoryIds.CHAT)
     override val descriptionRes = R.string.feature_keyword_auto_reply_description
 
-    override val alwaysEnabled = true
-    override val noSwitchWidget = true
-
     /**
      * 宿主在后台时, 新消息由 :push 进程接收并写入消息库; 只在主进程挂钩会完全漏掉后台消息。
      * 是否真的回复由 [featureEnabled] 在每次消息时判断。

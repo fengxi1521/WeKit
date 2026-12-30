@@ -57,9 +57,6 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     override val categoryIds = listOf(FeatureCategoryIds.CHAT)
     override val descriptionRes = R.string.feature_ai_chat_description
 
-    override val alwaysEnabled = true
-    override val noSwitchWidget = true
-
     /**
      * 宿主在后台时, 新消息由 :push 进程接收并写入消息库; 只在主进程挂钩会完全漏掉后台消息。
      */

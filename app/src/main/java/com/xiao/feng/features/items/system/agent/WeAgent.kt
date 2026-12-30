@@ -29,9 +29,6 @@ object WeAgent : ClickableFeature() {
     override val categoryIds = listOf(FeatureCategoryIds.SYSTEM_PRIVACY)
     override val descriptionRes = R.string.feature_we_agent_description
 
-    override val alwaysEnabled = true
-    override val noSwitchWidget = true
-
     override fun onEnable() {
         // Capture the legacy feature preference before it becomes irrelevant; it seeds the
         // one-time overlay-mode migration in [WeAgentSettings.overlayMode].
