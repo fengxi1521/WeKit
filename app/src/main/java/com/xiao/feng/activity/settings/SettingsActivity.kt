@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,8 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.composables.icons.materialsymbols.MaterialSymbols
-import com.composables.icons.materialsymbols.outlined.Account_circle
+import com.composables.icons.materialsymbols.MaterialSymbolsimport com.composables.icons.materialsymbols.outlined.Account_circle
 import com.composables.icons.materialsymbols.outlined.Add_circle
 import com.composables.icons.materialsymbols.outlined.Article
 import com.composables.icons.materialsymbols.outlined.Bug_report
@@ -88,6 +88,8 @@ import com.xiao.feng.ui.utils.theme.ModuleTheme
 import com.xiao.feng.ui.utils.theme.ThemeSettings
 import com.xiao.feng.ui.animation.predictiveback.xiaoFengNavTransition
 import com.xiao.feng.utils.WeLogger
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
@@ -332,29 +334,35 @@ fun M3ListScaffold(
     content: LazyListScope.() -> Unit,
 ) {
     val listState = state ?: rememberLazyListState()
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            userScrollEnabled = userScrollEnabled,
-            modifier = Modifier
-                .fillMaxSize()
-                .xfPageBackground()
-                .then(listModifier),
-            contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
-        ) {
-            item(key = "masthead") {
-                XfMasthead(
-                    title = title,
-                    subtitle = subtitle,
-                    eyebrow = eyebrow,
-                    navigation = navigationIcon,
-                )
-            }
-            content()
-        }
+    GlasmioTheme {
+        val colors = GlasmioTheme.colors
+        GlasmioBackdropHost(
+            modifier = Modifier.fillMaxSize(),
+            sampledContent = {
+                Box(Modifier.fillMaxSize().background(colors.groupedBackground))
+            },
+            overlayContent = {
+                LazyColumn(
+                    state = listState,
+                    userScrollEnabled = userScrollEnabled,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .xfPageBackground()
+                        .then(listModifier),
+                    contentPadding = PaddingValues(top = 24.dp),
+                ) {
+                    item(key = "masthead") {
+                        XfMasthead(
+                            title = title,
+                            subtitle = subtitle,
+                            eyebrow = eyebrow,
+                            navigation = navigationIcon,
+                        )
+                    }
+                    content()
+                }
+            },
+        )
     }
 }
 
