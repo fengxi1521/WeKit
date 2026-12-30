@@ -1,5 +1,5 @@
 [versions]
-agp = "9.5.3"
+agp = "9.4.1"
 coil = "3.6.3"
 compose-bom = "2026.12.00"
 appcompat = "1.8.0"
