@@ -61,7 +61,7 @@ targetSdk = "37"
 # noinspection UnusedVersionCatalogEntry
 compileSdk = "37"
 # noinspection UnusedVersionCatalogEntry
-compileSdkMinor = "0"
+compileSdkMinor = "1"
 # noinspection UnusedVersionCatalogEntry
 jdk = "21"
 # noinspection UnusedVersionCatalogEntry
