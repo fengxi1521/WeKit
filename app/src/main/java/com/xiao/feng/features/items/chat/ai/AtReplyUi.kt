@@ -29,6 +29,7 @@ import com.xiao.feng.ui.content.m3.BaseWidget
 import com.xiao.feng.ui.content.m3.IntNumberPickerWidget
 import com.xiao.feng.ui.content.m3.SegmentedColumn
 import com.xiao.feng.ui.content.m3.SwitchWidget
+import com.xiao.feng.ui.content.m3.TextFieldDialogWidget
 import com.xiao.feng.ui.utils.showComposeDialog
 import com.xiao.feng.utils.strings.isGroupChatWxId
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,7 @@ fun showAtReplyDialog(context: Context) {
         var windowMaxRepliesInput by remember { mutableIntStateOf(AtReply.windowMaxReplies) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
+        var apiKeyInput by remember { mutableStateOf(AtReply.apiKey) }
         var groups by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
 
         LaunchedEffect(Unit) {
@@ -150,6 +152,21 @@ fun showAtReplyDialog(context: Context) {
                                         )
                                     }
                                 },
+                            )
+                        }
+                        item {
+                            TextFieldDialogWidget(
+                                title = stringResource(R.string.at_reply_api_key_title),
+                                value = apiKeyInput,
+                                onValueChange = {
+                                    apiKeyInput = it
+                                    AtReply.apiKey = it
+                                },
+                                dialogTitle = stringResource(R.string.at_reply_api_key_title),
+                                confirmLabel = stringResource(R.string.dialog_confirm),
+                                dismissLabel = stringResource(R.string.dialog_cancel),
+                                password = true,
+                                valueHint = stringResource(R.string.at_reply_api_key_hint),
                             )
                         }
                         item {

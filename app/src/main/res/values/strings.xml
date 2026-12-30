@@ -4613,6 +4613,8 @@
     <string name="at_reply_delay_description">How long to wait after being mentioned before replying, which feels more human</string>
     <string name="at_reply_window_title">Mention rate limit</string>
     <string name="at_reply_window_description">Reply at most the configured times within this window; 0 disables the limit</string>
+    <string name="at_reply_api_key_title">Separate API key</string>
+    <string name="at_reply_api_key_hint">Leave empty to reuse the AI Chat key</string>
     <string name="at_reply_window_max_title">Replies per window</string>
     <string name="at_reply_window_max_description">How many mentions in one group may be answered within the window</string>
     <string name="at_reply_context_title">Context messages</string>

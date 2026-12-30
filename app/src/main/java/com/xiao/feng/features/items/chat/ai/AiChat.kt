@@ -407,6 +407,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
      * 供「艾特回复」复用同一套模型与人格, 按被 @ 的消息生成一条回复。
      *
      * [contextCount] 覆盖「AI 聊天」里的上下文条数, 让艾特回复单独控制分析多少条历史消息。
+     * [apiKeyOverride] 非空时用它替换「AI 聊天」的 API Key, 让艾特回复可以单独计费/限速。
      */
     suspend fun requestReplyFor(
         talker: String,
@@ -415,10 +416,12 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         persona: String = "",
         contextCount: Int? = null,
         quotedText: String? = null,
+        apiKeyOverride: String = "",
     ): String? {
         val config = snapshot()
-        if (config.apiKey.isBlank()) return null
-        val effective = (if (persona.isBlank()) config else config.copy(persona = persona))
+        val keyed = if (apiKeyOverride.isBlank()) config else config.copy(apiKey = apiKeyOverride)
+        if (keyed.apiKey.isBlank()) return null
+        val effective = (if (persona.isBlank()) keyed else keyed.copy(persona = persona))
             .let { if (contextCount == null) it else it.copy(contextCount = contextCount) }
         val messages = buildMessages(
             talker = talker,
@@ -429,7 +432,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             atReply = quotedText == null,
             quotedText = quotedText,
         )
-        return ask(config, messages)
+        return ask(keyed, messages)
     }
 
     /** 供「艾特回复」发送: 优先引用原消息, 不行再 @ 对方, 最后退回普通文本。 */

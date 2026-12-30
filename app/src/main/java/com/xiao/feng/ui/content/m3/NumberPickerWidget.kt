@@ -21,15 +21,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,8 +43,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xiao.feng.R
 import kotlin.math.roundToInt
 
 @Composable
@@ -61,6 +69,8 @@ fun IntNumberPickerWidget(
 ) {
     val haptic = LocalHapticFeedback.current
     var lastIntValue by remember(value) { mutableIntStateOf(value) }
+    // 点击右侧数值可直接键入, 拖动只适合粗调。
+    var valueEditorOpen by remember { mutableStateOf(false) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isDragged by interactionSource.collectIsDraggedAsState()
@@ -150,8 +160,11 @@ fun IntNumberPickerWidget(
             val valueModifier = Modifier
                 .defaultMinSize(minWidth = 36.dp)
                 .then(
-                    if (onValueClick != null) Modifier.clickable(onClick = onValueClick)
-                    else Modifier
+                    if (!enabled) Modifier
+                    // 显式传入 onValueClick 时以调用方为准, 否则点击数值直接弹出输入框。
+                    else Modifier.clickable {
+                        if (onValueClick != null) onValueClick.invoke() else valueEditorOpen = true
+                    }
                 )
                 .padding(horizontal = 4.dp, vertical = 8.dp)
             if (subduedValue) {
@@ -172,6 +185,62 @@ fun IntNumberPickerWidget(
         }
         Spacer(modifier = Modifier.size(8.dp))
     }
+
+    if (valueEditorOpen) {
+        EnterNumberDialog(
+            title = title,
+            initial = value,
+            startInt = startInt,
+            endInt = endInt,
+            onDismiss = { valueEditorOpen = false },
+            onConfirm = {
+                lastIntValue = it
+                onValueChange(it)
+                valueEditorOpen = false
+            },
+        )
+    }
+}
+
+/** 数值直输入对话框: 超出范围时按拖动条的两端裁剪。 */
+@Composable
+private fun EnterNumberDialog(
+    title: String,
+    initial: Int,
+    startInt: Int,
+    endInt: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var draft by remember { mutableStateOf(initial.toString()) }
+    val parsed = draft.toIntOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { input -> draft = input.filter { it.isDigit() }.take(5) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = { Text("$startInt - $endInt") },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { parsed?.let { onConfirm(it.coerceIn(startInt, endInt)) } },
+                enabled = parsed != null,
+            ) {
+                Text(stringResource(R.string.action_done))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.dialog_cancel))
+            }
+        },
+    )
 }
 
 @Composable

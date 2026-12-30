@@ -4643,6 +4643,8 @@
     <string name="at_reply_delay_description">被 @ 后等待多久再回复，更像真人</string>
     <string name="at_reply_window_title">艾特频率限制</string>
     <string name="at_reply_window_description">这段时间内被连续 @ 只回应设定的次数；0 表示不限制</string>
+    <string name="at_reply_api_key_title">单独 API Key</string>
+    <string name="at_reply_api_key_hint">留空则沿用「AI 聊天」里的 Key</string>
     <string name="at_reply_window_max_title">窗口内最多回复</string>
     <string name="at_reply_window_max_description">同一群在这段时间内最多回应几次 @</string>
     <string name="at_reply_context_title">上下文条数</string>

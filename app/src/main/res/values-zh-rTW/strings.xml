@@ -4325,6 +4325,8 @@
     <string name="at_reply_name_exclude_title">不接話關鍵詞</string>
     <string name="at_reply_name_exclude_description">訊息包含這些詞時不接話，例如「下小雨」</string>
     <string name="at_reply_name_exclude_empty">未設定</string>
+    <string name="at_reply_api_key_title">單獨 API Key</string>
+    <string name="at_reply_api_key_hint">留空則沿用「AI 聊天」裡的 Key</string>
     <string name="at_reply_name_exclude_hint">輸入關鍵詞</string>
     <string name="at_reply_name_exclude_add">新增</string>
     <string name="at_reply_name_exclude_delete">刪除</string>

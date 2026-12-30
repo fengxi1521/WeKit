@@ -70,6 +70,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_QUOTE_PROBABILITY = "at_reply_quote_probability"
     private const val KEY_WINDOW_SECONDS = "at_reply_window_seconds"
     private const val KEY_WINDOW_MAX_REPLIES = "at_reply_window_max_replies"
+    private const val KEY_API_KEY = "at_reply_api_key"
 
     private const val TEXT_MESSAGE_TYPE = 1
     private const val QUOTE_MESSAGE_TYPE = 49
@@ -105,6 +106,9 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 频率限制窗口内最多回复几次 @。 */
     var windowMaxReplies: Int by prefOption(KEY_WINDOW_MAX_REPLIES, 1)
+
+    /** 艾特回复专用的 API Key; 为空时沿用「AI 聊天」里的配置。 */
+    var apiKey: String by prefOption(KEY_API_KEY, "")
 
     /** `会话 -> 窗口内已经用掉的回复时间戳`; 防止被连续 @ 时刷屏。 */
     private val recentAtReplies = HashMap<String, ArrayDeque<Long>>()
@@ -144,7 +148,10 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 该会话是否由「艾特回复」接管; AI 聊天据此避让, 避免一条消息回两遍。 */
     fun isActiveFor(talker: String): Boolean =
-        replyEnabled() && AiChat.isConfigured() && isGroupEnabled(talker)
+        replyEnabled() && hasCredentials() && isGroupEnabled(talker)
+
+    /** 独立 API Key 优先; 留空时沿用「AI 聊天」的 Key。 */
+    fun hasCredentials(): Boolean = apiKey.isNotBlank() || AiChat.isConfigured()
 
     /** 本群当前是否生效; 聊天菜单里的单群开关用它显示状态。 */
     fun isGroupEnabled(talker: String): Boolean =
@@ -322,7 +329,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             }
         }
         if (text.isEmpty()) return
-        if (!AiChat.isConfigured()) return
+        if (!hasCredentials()) return
 
         val msgId = values.getAsLong("msgId") ?: 0L
         val createTime = values.getAsLong("createTime") ?: 0L
@@ -376,6 +383,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                         } else {
                             null
                         },
+                        apiKeyOverride = apiKey,
                     )
                 }.onFailure {
                     WeLogger.w(TAG, "failed to generate reply for $talker", it)
