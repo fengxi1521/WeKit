@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 
 private const val PADDING_HORIZONTAL = 16
 private const val PADDING_VERTICAL = 8
@@ -137,6 +138,8 @@ fun SegmentedColumn(
 
     if (visibleItems.isEmpty()) return
 
+    val glassy = LocalGlasmioAvailable.current
+
     Column(modifier = modifier.padding(contentPadding)) {
         if (title.isNotEmpty()) {
             // iOS grouped-list section header: plain secondary caption, no capsule or rule.
@@ -149,40 +152,59 @@ fun SegmentedColumn(
             )
         }
 
-        visibleItems.forEachIndexed { index, itemData ->
-            key(itemData.key) {
-                val topRadius = when {
-                    itemData.forceFlatTop -> 0.dp
-                    index == 0 -> CornerRadius
-                    else -> ConnectionRadius
-                }
-                val bottomRadius = when {
-                    itemData.forceFlatBottom -> 0.dp
-                    index == visibleItems.lastIndex -> CornerRadius
-                    else -> ConnectionRadius
-                }
-                val shape = ContinuousRoundedCornerShape(
-                    topStart = topRadius,
-                    topEnd = topRadius,
-                    bottomStart = bottomRadius,
-                    bottomEnd = bottomRadius,
-                )
+        // 宿主内交给 Glasmio 的玻璃卡片; 宿主外(独立 window 的弹窗)保持原来的自绘卡片,
+        // 否则材质找不到 backdrop 会直接崩。
+        if (glassy) {
+            GlasmioGroupedList {
+                SegmentedRows(visibleItems, glassRows = true)
+            }
+        } else {
+            SegmentedRows(visibleItems, glassRows = false)
+        }
+    }
+}
 
-                CompositionLocalProvider(LocalSegmentedItemShape provides shape) {
-                    Column(
-                        modifier = Modifier.padding(
-                            top = itemData.customTopPadding ?: 0.dp,
-                        ),
-                    ) {
-                        if (index > 0) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 16.dp),
-                                thickness = 0.5.dp,
-                                color = liquidGlassDividerColor(),
-                            )
-                        }
-                        itemData.content(shape)
+@Composable
+private fun SegmentedRows(
+    visibleItems: List<SegmentedItemData>,
+    glassRows: Boolean,
+) {
+    visibleItems.forEachIndexed { index, itemData ->
+        key(itemData.key) {
+            val topRadius = when {
+                itemData.forceFlatTop -> 0.dp
+                index == 0 -> CornerRadius
+                else -> ConnectionRadius
+            }
+            val bottomRadius = when {
+                itemData.forceFlatBottom -> 0.dp
+                index == visibleItems.lastIndex -> CornerRadius
+                else -> ConnectionRadius
+            }
+            val shape = ContinuousRoundedCornerShape(
+                topStart = topRadius,
+                topEnd = topRadius,
+                bottomStart = bottomRadius,
+                bottomEnd = bottomRadius,
+            )
+
+            CompositionLocalProvider(
+                LocalSegmentedItemShape provides shape,
+                LocalGlasmioGroupedRow provides glassRows,
+            ) {
+                Column(
+                    modifier = Modifier.padding(
+                        top = itemData.customTopPadding ?: 0.dp,
+                    ),
+                ) {
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 16.dp),
+                            thickness = 0.5.dp,
+                            color = liquidGlassDividerColor(),
+                        )
                     }
+                    itemData.content(shape)
                 }
             }
         }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import com.xiao.feng.data.KvStore
 import com.xiao.feng.ui.content.m3.BaseWidget
 import com.xiao.feng.ui.content.m3.SwitchWidget
 import com.xiao.feng.ui.content.m3.XfMasthead
+import com.xiao.feng.ui.content.m3.XiaoFengGlasmioHost
 import com.xiao.feng.ui.content.m3.XfTab
 import com.xiao.feng.ui.content.m3.XfTabBar
 import com.xiao.feng.ui.content.m3.xfPageBackground
@@ -110,10 +112,13 @@ class SettingsActivity : ComponentActivity() {
                 XiaoFengLocaleProvider(mode = LocaleResourceMode.InjectedHost) {
                     ModuleTheme {
                         var licensed by remember { mutableStateOf(ModuleLicense.isVerified) }
-                        if (licensed) {
-                            SettingsRoot(onFinish = { finish() })
-                        } else {
-                            LicenseGate(onVerified = { licensed = true })
+                        // 整个设置 Activity 只建一份玻璃宿主: 进出页面不会重建采样管线。
+                        XiaoFengGlasmioHost {
+                            if (licensed) {
+                                SettingsRoot(onFinish = { finish() })
+                            } else {
+                                LicenseGate(onVerified = { licensed = true })
+                            }
                         }
                     }
                 }
@@ -334,7 +339,8 @@ fun M3ListScaffold(
     val listState = state ?: rememberLazyListState()
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        // 透明, 否则会盖住 Glasmio 宿主的玻璃背景。
+        containerColor = Color.Transparent,
     ) { innerPadding ->
         LazyColumn(
             state = listState,
