@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -113,10 +114,23 @@ class SettingsActivity : ComponentActivity() {
                 XiaoFengLocaleProvider(mode = LocaleResourceMode.InjectedHost) {
                     ModuleTheme {
                         var licensed by remember { mutableStateOf(ModuleLicense.isVerified) }
-                        if (licensed) {
-                            SettingsRoot(onFinish = { finish() })
-                        } else {
-                            LicenseGate(onVerified = { licensed = true })
+                        // 整个设置 Activity 只建一份玻璃采样宿主: 每个页面各建一个会反复重建
+                        // 采样管线, 既费内存又白花开销。
+                        GlasmioTheme {
+                            val glassColors = GlasmioTheme.colors
+                            GlasmioBackdropHost(
+                                modifier = Modifier.fillMaxSize(),
+                                sampledContent = {
+                                    Box(Modifier.fillMaxSize().background(glassColors.groupedBackground))
+                                },
+                                overlayContent = {
+                                    if (licensed) {
+                                        SettingsRoot(onFinish = { finish() })
+                                    } else {
+                                        LicenseGate(onVerified = { licensed = true })
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -335,35 +349,29 @@ fun M3ListScaffold(
     content: LazyListScope.() -> Unit,
 ) {
     val listState = state ?: rememberLazyListState()
-    GlasmioTheme {
-        val colors = GlasmioTheme.colors
-        GlasmioBackdropHost(
-            modifier = Modifier.fillMaxSize(),
-            sampledContent = {
-                Box(Modifier.fillMaxSize().background(colors.groupedBackground))
-            },
-            overlayContent = {
-                LazyColumn(
-                    state = listState,
-                    userScrollEnabled = userScrollEnabled,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .xfPageBackground()
-                        .then(listModifier),
-                    contentPadding = PaddingValues(top = 24.dp),
-                ) {
-                    item(key = "masthead") {
-                        XfMasthead(
-                            title = title,
-                            subtitle = subtitle,
-                            eyebrow = eyebrow,
-                            navigation = navigationIcon,
-                        )
-                    }
-                    content()
-                }
-            },
-        )
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            userScrollEnabled = userScrollEnabled,
+            modifier = Modifier
+                .fillMaxSize()
+                .xfPageBackground()
+                .then(listModifier),
+            contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
+        ) {
+            item(key = "masthead") {
+                XfMasthead(
+                    title = title,
+                    subtitle = subtitle,
+                    eyebrow = eyebrow,
+                    navigation = navigationIcon,
+                )
+            }
+            content()
+        }
     }
 }
 
