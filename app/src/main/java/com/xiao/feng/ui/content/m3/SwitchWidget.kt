@@ -67,8 +67,6 @@ fun SwitchWidget(
         }
     }
 
-    val separateClickAreas = onClick != null || trailingDivider
-
     BaseWidget(
         modifier = modifier.semantics(mergeDescendants = true) {
             role = Role.Switch
@@ -88,7 +86,8 @@ fun SwitchWidget(
         GlasmioSwitch(
             modifier = Modifier.clearAndSetSemantics {},
             checked = checked,
-            onCheckedChange = if (separateClickAreas) handleCheckedChange else null,
+            // GlasmioSwitch 自己消费触摸事件, 行点击不会重复触发, 所以始终交回状态回调。
+            onCheckedChange = handleCheckedChange,
         )
     }
 }
