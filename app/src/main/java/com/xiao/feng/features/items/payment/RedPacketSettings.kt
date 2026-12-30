@@ -207,19 +207,13 @@ object RedPacketSettings {
         val autoReply: ReplyRule = ReplyRule()
     ) {
         /**
-         * 实际抢红包前的延迟。红包个数达到「大包延迟阈值」时改用大包那套延迟,
-         * 让个数多的红包可以单独慢一点/快一点。
+         * 实际抢红包前的延迟。
          */
         fun delayMillis(shares: Int? = null): Long {
             if (!delay.enabled) return 0L
-            val threshold = delay.bigSharesThreshold.toIntOrNull() ?: 0
-            val useBig = threshold > 0 && shares != null && shares >= threshold
-            val base = ((if (useBig) delay.bigBaseMs else delay.baseMs).toLongOrNull() ?: 0L)
-                .coerceAtLeast(0L)
-            val low = ((if (useBig) delay.bigRandomMinMs else delay.randomMinMs).toLongOrNull() ?: 0L)
-                .coerceAtLeast(0L)
-            val high = ((if (useBig) delay.bigRandomRangeMs else delay.randomRangeMs).toLongOrNull() ?: 0L)
-                .coerceAtLeast(0L)
+            val base = (delay.baseMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+            val low = (delay.randomMinMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
+            val high = (delay.randomRangeMs.toLongOrNull() ?: 0L).coerceAtLeast(0L)
             if (low == 0L && high == 0L) return base
             val min = minOf(low, high)
             val max = maxOf(low, high)
@@ -1416,54 +1410,6 @@ object RedPacketSettings {
                     },
                     randomTitleRes = R.string.automation_extra_delay_max_ms,
                     randomMinTitleRes = R.string.automation_extra_delay_min_ms,
-                )
-                item(key = "big_shares_threshold", animatedVisibility = rules.delay.enabled) {
-                    val thresholdTitle = stringResource(R.string.payment_red_packet_big_shares_title)
-                    PaymentValueRow(
-                        title = thresholdTitle,
-                        value = rules.delay.bigSharesThreshold,
-                        enabled = editable(RuleKey.DELAY),
-                        valueHint = "5",
-                        onClick = {
-                            onEditText(
-                                PaymentTextEditMode(
-                                    title = thresholdTitle,
-                                    initial = rules.delay.bigSharesThreshold,
-                                    keyboardType = KeyboardType.Number,
-                                    filter = { it.filter(Char::isDigit).take(3) },
-                                    onCommit = {
-                                        onChange(
-                                            RuleKey.DELAY,
-                                            rules.copy(delay = rules.delay.copy(bigSharesThreshold = it)),
-                                        )
-                                    },
-                                )
-                            )
-                        },
-                    )
-                }
-                // 个数达到阈值后改用这一套延迟, 两组延迟各自独立。
-                delayItems(
-                    baseMs = rules.delay.bigBaseMs,
-                    randomRangeMs = rules.delay.bigRandomRangeMs,
-                    editable = editable(RuleKey.DELAY),
-                    visible = rules.delay.enabled,
-                    maxDigits = MAX_DELAY_DIGITS,
-                    onBaseChange = {
-                        onChange(RuleKey.DELAY, rules.copy(delay = rules.delay.copy(bigBaseMs = it)))
-                    },
-                    onRandomRangeChange = {
-                        onChange(RuleKey.DELAY, rules.copy(delay = rules.delay.copy(bigRandomRangeMs = it)))
-                    },
-                    onEditText = onEditText,
-                    randomMinMs = rules.delay.bigRandomMinMs,
-                    onRandomMinChange = {
-                        onChange(RuleKey.DELAY, rules.copy(delay = rules.delay.copy(bigRandomMinMs = it)))
-                    },
-                    baseTitleRes = R.string.payment_red_packet_big_delay_base_ms,
-                    randomTitleRes = R.string.payment_red_packet_big_delay_random_ms,
-                    randomMinTitleRes = R.string.payment_red_packet_big_delay_random_min_ms,
-                    keyPrefix = "big_delay",
                 )
 
                 item(key = "notification") {
