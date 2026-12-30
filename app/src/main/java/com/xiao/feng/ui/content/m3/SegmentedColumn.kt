@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 
 private const val PADDING_HORIZONTAL = 16
 private const val PADDING_VERTICAL = 8
@@ -150,45 +149,39 @@ fun SegmentedColumn(
             )
         }
 
-        GlasmioGroupedList {
-            visibleItems.forEachIndexed { index, itemData ->
-                key(itemData.key) {
-                    val topRadius = when {
-                        itemData.forceFlatTop -> 0.dp
-                        index == 0 -> CornerRadius
-                        else -> ConnectionRadius
-                    }
-                    val bottomRadius = when {
-                        itemData.forceFlatBottom -> 0.dp
-                        index == visibleItems.lastIndex -> CornerRadius
-                        else -> ConnectionRadius
-                    }
-                    val shape = ContinuousRoundedCornerShape(
-                        topStart = topRadius,
-                        topEnd = topRadius,
-                        bottomStart = bottomRadius,
-                        bottomEnd = bottomRadius,
-                    )
+        visibleItems.forEachIndexed { index, itemData ->
+            key(itemData.key) {
+                val topRadius = when {
+                    itemData.forceFlatTop -> 0.dp
+                    index == 0 -> CornerRadius
+                    else -> ConnectionRadius
+                }
+                val bottomRadius = when {
+                    itemData.forceFlatBottom -> 0.dp
+                    index == visibleItems.lastIndex -> CornerRadius
+                    else -> ConnectionRadius
+                }
+                val shape = ContinuousRoundedCornerShape(
+                    topStart = topRadius,
+                    topEnd = topRadius,
+                    bottomStart = bottomRadius,
+                    bottomEnd = bottomRadius,
+                )
 
-                    CompositionLocalProvider(
-                        LocalSegmentedItemShape provides shape,
-                        // 卡片底色由 GlasmioGroupedList 的玻璃材质提供, 行内不再画不透明背景。
-                        LocalGlasmioGroupedRow provides true,
+                CompositionLocalProvider(LocalSegmentedItemShape provides shape) {
+                    Column(
+                        modifier = Modifier.padding(
+                            top = itemData.customTopPadding ?: 0.dp,
+                        ),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(
-                                top = itemData.customTopPadding ?: 0.dp,
-                            ),
-                        ) {
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 16.dp),
-                                    thickness = 0.5.dp,
-                                    color = liquidGlassDividerColor(),
-                                )
-                            }
-                            itemData.content(shape)
+                        if (index > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 16.dp),
+                                thickness = 0.5.dp,
+                                color = liquidGlassDividerColor(),
+                            )
                         }
+                        itemData.content(shape)
                     }
                 }
             }

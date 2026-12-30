@@ -9,7 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -90,8 +88,6 @@ import com.xiao.feng.ui.utils.theme.ModuleTheme
 import com.xiao.feng.ui.utils.theme.ThemeSettings
 import com.xiao.feng.ui.animation.predictiveback.xiaoFengNavTransition
 import com.xiao.feng.utils.WeLogger
-import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
@@ -114,23 +110,10 @@ class SettingsActivity : ComponentActivity() {
                 XiaoFengLocaleProvider(mode = LocaleResourceMode.InjectedHost) {
                     ModuleTheme {
                         var licensed by remember { mutableStateOf(ModuleLicense.isVerified) }
-                        // 整个设置 Activity 只建一份玻璃采样宿主: 每个页面各建一个会反复重建
-                        // 采样管线, 既费内存又白花开销。
-                        GlasmioTheme {
-                            val glassColors = GlasmioTheme.colors
-                            GlasmioBackdropHost(
-                                modifier = Modifier.fillMaxSize(),
-                                sampledContent = {
-                                    Box(Modifier.fillMaxSize().background(glassColors.groupedBackground))
-                                },
-                                overlayContent = {
-                                    if (licensed) {
-                                        SettingsRoot(onFinish = { finish() })
-                                    } else {
-                                        LicenseGate(onVerified = { licensed = true })
-                                    }
-                                },
-                            )
+                        if (licensed) {
+                            SettingsRoot(onFinish = { finish() })
+                        } else {
+                            LicenseGate(onVerified = { licensed = true })
                         }
                     }
                 }
@@ -351,7 +334,7 @@ fun M3ListScaffold(
     val listState = state ?: rememberLazyListState()
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) { innerPadding ->
         LazyColumn(
             state = listState,

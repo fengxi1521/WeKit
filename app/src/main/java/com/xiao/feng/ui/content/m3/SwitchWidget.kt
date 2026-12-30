@@ -2,6 +2,11 @@
 // Copyright (C) 2023-2026 iamr0s, InstallerX Revived contributors
 package com.xiao.feng.ui.content.m3
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -13,7 +18,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.outlined.Check
+import com.composables.icons.materialsymbols.outlined.Close
 
 /**
  * A setting widget with a [Switch] trailing content.
@@ -67,6 +74,8 @@ fun SwitchWidget(
         }
     }
 
+    val separateClickAreas = onClick != null || trailingDivider
+
     BaseWidget(
         modifier = modifier.semantics(mergeDescendants = true) {
             role = Role.Switch
@@ -82,12 +91,25 @@ fun SwitchWidget(
         onClick = leftClickAction,
         clickHaptic = null,
         description = description
-    ) { _ ->
-        GlasmioSwitch(
+    ) { interactionSource ->
+        Switch(
             modifier = Modifier.clearAndSetSemantics {},
+            enabled = enabled,
             checked = checked,
-            // GlasmioSwitch 自己消费触摸事件, 行点击不会重复触发, 所以始终交回状态回调。
-            onCheckedChange = handleCheckedChange,
+            interactionSource = interactionSource,
+            colors = SwitchDefaults.colors(
+                checkedIconColor = MaterialTheme.colorScheme.primary,
+                uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            ),
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) MaterialSymbols.Outlined.Check else MaterialSymbols.Outlined.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                )
+            },
+            // Use the switch's own touch handling when the left and trailing areas are separate.
+            onCheckedChange = if (separateClickAreas) handleCheckedChange else null
         )
     }
 }
