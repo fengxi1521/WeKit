@@ -4617,6 +4617,8 @@
     <string name="at_reply_api_key_hint">Leave empty to reuse the AI Chat key</string>
     <string name="at_reply_window_max_title">Replies per window</string>
     <string name="at_reply_window_max_description">How many mentions in one group may be answered within the window</string>
+    <string name="at_reply_every_n_title">Answer once every N mentions</string>
+    <string name="at_reply_every_n_description">Stay silent until the mentions add up to this count, then answer once and restart counting; 1 answers every mention</string>
     <string name="at_reply_context_title">Context messages</string>
     <string name="at_reply_context_description">How many recent group messages to analyze before replying; more context avoids off-topic replies. 0 means only the message that mentioned you</string>
     <string name="at_reply_persona_title">Persona prompt</string>

@@ -71,6 +71,7 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_WINDOW_SECONDS = "at_reply_window_seconds"
     private const val KEY_WINDOW_MAX_REPLIES = "at_reply_window_max_replies"
     private const val KEY_API_KEY = "at_reply_api_key"
+    private const val KEY_REPLY_EVERY_N_ATS = "at_reply_every_n_ats"
 
     private const val TEXT_MESSAGE_TYPE = 1
     private const val QUOTE_MESSAGE_TYPE = 49
@@ -109,6 +110,30 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 艾特回复专用的 API Key; 为空时沿用「AI 聊天」里的配置。 */
     var apiKey: String by prefOption(KEY_API_KEY, "")
+
+    /** 每累计被 @ 这么多次才回复一次; 1 表示每次被 @ 都回复。 */
+    var replyEveryNAts: Int by prefOption(KEY_REPLY_EVERY_N_ATS, 4)
+
+    /** `会话 -> 已累计但还没换来回复的 @ 次数`。 */
+    private val pendingAtCounts = HashMap<String, Int>()
+
+    /**
+     * 记录一次 @, 并判断这一次是否轮到回复: 每累计 [replyEveryNAts] 次只回 1 次,
+     * 计数满额后清零重新累计, 所以被 @ 第 4/8/12 次时才开口。
+     */
+    private fun consumeAtTrigger(talker: String): Boolean {
+        val everyN = replyEveryNAts.coerceIn(1, 20)
+        if (everyN <= 1) return true
+        synchronized(pendingAtCounts) {
+            val count = (pendingAtCounts[talker] ?: 0) + 1
+            if (count < everyN) {
+                pendingAtCounts[talker] = count
+                return false
+            }
+            pendingAtCounts[talker] = 0
+            return true
+        }
+    }
 
     /** `会话 -> 窗口内已经用掉的回复时间戳`; 防止被连续 @ 时刷屏。 */
     private val recentAtReplies = HashMap<String, ArrayDeque<Long>>()
@@ -335,6 +360,11 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val createTime = values.getAsLong("createTime") ?: 0L
         val key = "$talker|$msgId|$createTime|$text"
         if (!markDedup(key)) return
+        // 每累计被 @ 若干次才回一次: 没轮到就静默跳过, 不计入下面的时间窗口额度。
+        if (trigger == ReplyTrigger.AT && !consumeAtTrigger(talker)) {
+            WeLogger.i(TAG, "at reply skipped by count gate talker=$talker every=$replyEveryNAts")
+            return
+        }
         // 短时间内被连续 @ 时只回设定的次数, 避免刷屏。
         if (trigger == ReplyTrigger.AT && !consumeReplyQuota(talker)) {
             WeLogger.i(

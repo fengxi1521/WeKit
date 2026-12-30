@@ -46,6 +46,7 @@ fun showAtReplyDialog(context: Context) {
         var delayInput by remember { mutableIntStateOf(AtReply.replyDelaySeconds) }
         var windowSecondsInput by remember { mutableIntStateOf(AtReply.windowSeconds) }
         var windowMaxRepliesInput by remember { mutableIntStateOf(AtReply.windowMaxReplies) }
+        var replyEveryNAtsInput by remember { mutableIntStateOf(AtReply.replyEveryNAts) }
         var contextInput by remember { mutableIntStateOf(AtReply.contextCount) }
         var personaInput by remember { mutableStateOf(AtReply.persona) }
         var apiKeyInput by remember { mutableStateOf(AtReply.apiKey) }
@@ -228,6 +229,22 @@ fun showAtReplyDialog(context: Context) {
                                     onValueChange = {
                                         delayInput = it
                                         AtReply.replyDelaySeconds = it
+                                    },
+                                )
+                            }
+                        }
+                        item {
+                            BaseItemContainer {
+                                IntNumberPickerWidget(
+                                    title = stringResource(R.string.at_reply_every_n_title),
+                                    description = stringResource(R.string.at_reply_every_n_description),
+                                    value = replyEveryNAtsInput,
+                                    startInt = 1,
+                                    endInt = 20,
+                                    stepSize = 1,
+                                    onValueChange = {
+                                        replyEveryNAtsInput = it
+                                        AtReply.replyEveryNAts = it
                                     },
                                 )
                             }

@@ -4453,6 +4453,8 @@
     <string name="chat_relation_loading">正在讀取…</string>
     <string name="feature_at_reply_name">艾特回復</string>
     <string name="feature_at_reply_description">群聊裡有人 @ 我 時，用 AI 按對方說的話回覆一條</string>
+    <string name="at_reply_every_n_title">每被 @ 幾次回覆一次</string>
+    <string name="at_reply_every_n_description">被 @ 的次數累計到設定值才回應一次，之後重新計數；1 表示每次被 @ 都回應</string>
     <string name="feature_quote_reply_name">引用回復</string>
     <string name="feature_quote_reply_description">有人引用我的訊息時，用 AI 接話</string>
     <string name="feature_name_reply_name">暱稱回復</string>
