@@ -1,0 +1,112 @@
+<!--
+Copyright 2026 Duck Apps Contributor
+If you have any questions, suggestions, or other inquiries, please email Eltavine <me@eltavine.com>.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+<resources>
+    <string name="settings_important_title">重要說明</string>
+    <string name="settings_important_why">為什麼需要 Duck Detector？</string>
+    <string name="settings_important_intro">Duck Detector 是一款類似 Momo 的 Android 裝置環境檢測工具。</string>
+    <string name="settings_important_context">雖然過度關注裝置環境是否「正常」可能有些偏執，但不可否認，部分應用程式與服務確實會依據裝置完整性、系統環境及其他風險訊號差別對待使用者。</string>
+    <string name="settings_important_consequences">這些差異可能表現為額外的身分驗證、功能限制、拒絕提供服務，甚至不透明的風險控管。您未必會收到明確通知，也不一定知道自己的裝置為何受到差別對待。</string>
+    <string name="settings_important_goal">Duck Detector 希望讓這些原本不透明的裝置環境訊號變得可見。</string>
+    <string name="settings_important_evidence">我們提供檢測結果與相關證據，而非替第三方應用程式判斷您的裝置是否值得信任。</string>
+    <string name="author_wall_title">貢獻者</string>
+    <string name="author_wall_hint">拖動瀏覽 · 雙指縮放 · 點擊頭像查看詳細資料</string>
+    <string name="author_wordmark_hint">雙指放大查看貢獻者姓名中的字元</string>
+    <string name="author_details_title">貢獻者詳細資料</string>
+    <string name="author_view_details">查看詳細資料</string>
+    <string name="author_view_github">在 GitHub 上查看</string>
+    <string name="author_details_close">關閉</string>
+    <string name="about_clipboard_build_hash_line">建置雜湊：%1$s</string>
+    <string name="about_clipboard_build_time_line">建置時間（UTC）：%1$s UTC</string>
+    <string name="about_clipboard_label">Duck Detector 建置資訊</string>
+    <string name="about_clipboard_version_line">版本：%1$s (%2$d)</string>
+    <string name="about_copy_build_info_summary">複製版本、建置時間與建置雜湊</string>
+    <string name="about_copy_toast">建置資訊已複製</string>
+    <string name="about_label_build_hash">建置雜湊</string>
+    <string name="about_label_build_time">建置時間</string>
+    <string name="about_label_copy_build_info">複製建置資訊</string>
+    <string name="about_label_email">電子郵件</string>
+    <string name="about_label_privacy">隱私 / 資料使用</string>
+    <string name="about_label_version">版本</string>
+    <string name="about_label_website">網站</string>
+    <string name="about_privacy_summary">檢查在裝置本地執行，不會上傳檢測結果。手動檢查更新或開啟啟動時自動檢查後，應用會存取 GitHub 取得 Nightly 更新中繼資料（開啟 GitHub 加速後經由 gh-proxy.com）；線上 CRL 重新整理仍為可選功能。</string>
+    <string name="about_subtitle">專案連結與建置中繼資料。</string>
+    <string name="about_title">關於</string>
+    <string name="about_value_build_time">%1$s UTC</string>
+    <string name="about_value_version">%1$s (%2$d)</string>
+    <string name="author_summary_5ec1cff">SELinux 與 LSPosed 誤報發現</string>
+    <string name="author_summary_aviraxp">SELinux 與 LSPosed 誤報回報</string>
+    <string name="author_summary_baka">TEE 與 Zygisk</string>
+    <string name="author_summary_eltavine">負責 UI、C++、ASM 與 Kotlin。</string>
+    <string name="author_summary_sinanb9">SELinux app zygote 崩潰回報與核心追蹤</string>
+    <string name="author_summary_wxx">CI（Kotlin）</string>
+    <string name="author_summary_xiaotong">TEE（C++、Kotlin）</string>
+    <string name="github_acceleration_footer">gh-proxy.com 為第三方服務。開啟後，更新檢查與 Nightly 下載會經由它轉送，不再直接連線 GitHub。它無法轉送提交比較，因此更新對話框可能只列出最新一次提交。</string>
+    <string name="github_acceleration_summary">透過第三方 gh-proxy.com 檢查與下載 Nightly，提交比較可能無法使用，更新彈窗可能只顯示最新提交</string>
+    <string name="github_acceleration_title">GitHub 加速</string>
+    <string name="licenses_dialog_close">關閉</string>
+    <string name="licenses_dialog_home_page">首頁</string>
+    <string name="licenses_dialog_no_license_text">沒有可用的授權文本。</string>
+    <string name="licenses_dialog_open">開啟</string>
+    <string name="licenses_dialog_source_repo">原始碼倉庫</string>
+    <string name="licenses_dialog_version">版本 %1$s</string>
+    <string name="licenses_entry_subtitle">瀏覽此建置內含的第三方專案，並查看其授權聲明</string>
+    <string name="licenses_entry_title">開源函式庫</string>
+    <string name="licenses_inventory_subtitle">點選任一依賴項即可檢視授權文本與上游專案連結</string>
+    <string name="licenses_inventory_title">內含函式庫清單</string>
+    <string name="licenses_screen_back">返回</string>
+    <string name="licenses_screen_subtitle">此建置內含的第三方元件</string>
+    <string name="licenses_screen_title">開源授權</string>
+    <string name="settings_section_detection">檢測選項</string>
+    <string name="native_fail_stop_title">完整性異常時終止應用程式</string>
+    <string name="native_fail_stop_summary">預設開啟。關閉後仍會回報異常，但不會主動終止應用程式。</string>
+    <string name="settings_section_network">網路</string>
+    <string name="settings_title">設定</string>
+    <string name="update_settings_label">檢查更新</string>
+    <string name="update_status_available">有新的 Nightly 建置，輕觸查看詳情</string>
+    <string name="update_status_checking">正在檢查 GitHub…</string>
+    <string name="update_status_current">目前已是最新 Nightly 建置</string>
+    <string name="update_status_failed">無法檢查 GitHub，輕觸重試</string>
+    <string name="automatic_update_checks_title">自動檢查更新</string>
+    <string name="automatic_update_checks_summary">可在啟動時自動連線至 GitHub 檢查 Nightly 更新，也可僅在設定中手動檢查。下載前會先請你確認。</string>
+    <string name="update_status_idle">輕觸以檢查 GitHub 上的 Main Nightly 更新</string>
+    <string name="settings_section_appearance">外觀</string>
+    <string name="author_summary_947409161">烏克蘭語翻譯</string>
+    <string name="author_summary_alex">SELinux(C++, Kotlin)</string>
+    <string name="author_summary_coolzyd">核心偵測</string>
+    <string name="author_summary_default">貢獻者</string>
+    <string name="author_summary_hsskyboy">儲存庫修正、核心偵測</string>
+    <string name="author_summary_lingqing">TEE</string>
+    <string name="author_summary_mirin">UI</string>
+    <string name="author_summary_qwq233">TEE</string>
+    <string name="author_summary_searchur">儀表板、危險應用程式和 Zygisk</string>
+    <string name="author_summary_sqmy">Kotlin</string>
+    <string name="author_summary_victor">CI</string>
+    <string name="author_summary_wuying">驗證了針對“KSU throne hunt”行為的偵測方案可行性。</string>
+    <string name="author_summary_zg089">阿拉伯語翻譯</string>
+    <string name="settings_ui_style_title">介面風格</string>
+    <string name="settings_ui_style_description">選擇 Duck Detector 的外觀</string>
+    <string name="settings_fluent_cool_mica_title">Fluent 冷霧質感</string>
+    <string name="settings_fluent_cool_mica_summary">為 Fluent 介面啟用柔和的冷藍 Mica 質感底色</string>
+    <string name="settings_style_miuix">MIUIX</string>
+    <string name="settings_style_material">Material</string>
+    <string name="settings_manage_permissions">管理應用程式權限</string>
+    <string name="settings_section_language">語言</string>
+    <string name="settings_language_title">應用程式語言</string>
+    <string name="settings_language_description">選擇 Duck Detector 使用的語言。</string>
+    <string name="settings_language_system">跟隨系統</string>
+</resources>

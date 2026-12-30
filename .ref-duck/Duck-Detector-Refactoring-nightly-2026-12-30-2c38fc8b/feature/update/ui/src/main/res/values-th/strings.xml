@@ -1,0 +1,46 @@
+<!--
+Copyright 2026 Duck Apps Contributor
+If you have any questions, suggestions, or other inquiries, please email Eltavine <me@eltavine.com>.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+<resources>
+    <string name="update_dialog_title">มีอัปเดต Nightly</string>
+    <string name="update_version_change">%1$s → %2$s</string>
+    <string name="update_branch_hash_label">สาขาและ commit</string>
+    <string name="update_author_label">ผู้เขียน commit ล่าสุด</string>
+    <string name="update_time_label">อัปเดตเมื่อ</string>
+    <string name="update_changelog_title">การเปลี่ยนแปลงตั้งแต่รุ่นปัจจุบัน</string>
+    <plurals name="update_remaining_commits">
+        <item quantity="one">ยังไม่แสดง commit อีก 1 รายการ</item>
+        <item quantity="other">ยังไม่แสดง commit อีก %1$d รายการ</item>
+    </plurals>
+    <string name="update_remaining_commits_unknown">อาจยังไม่แสดง commit ก่อนหน้า</string>
+    <string name="update_later">ภายหลัง</string>
+    <string name="update_view_changes">ดูการเปลี่ยนแปลงทั้งหมดบน GitHub</string>
+    <string name="update_download">ดาวน์โหลด</string>
+    <string name="update_download_progress">กำลังดาวน์โหลด %1$d%%</string>
+    <string name="update_download_retry">ลองอีกครั้ง</string>
+    <string name="update_download_failed">ไม่สามารถดาวน์โหลดหรือตรวจสอบการอัปเดตได้</string>
+    <string name="update_download_failed_manifest">ยืนยันข้อมูลเวอร์ชันไม่ได้</string>
+    <string name="update_download_failed_size">ขนาด APK ไม่ตรงกับที่ระบุไว้ในข้อมูลเวอร์ชัน</string>
+    <string name="update_download_failed_checksum">APK ไม่ผ่านการตรวจสอบ SHA-256</string>
+    <string name="update_download_failed_network">ดาวน์โหลด APK ผ่านเครือข่ายไม่ได้</string>
+    <string name="update_download_failed_storage">บันทึก APK ลงในอุปกรณ์นี้ไม่ได้</string>
+    <string name="update_install">ติดตั้ง</string>
+    <string name="github_acceleration_dialog_title">เปิดใช้การเร่ง GitHub หรือไม่</string>
+    <string name="github_acceleration_dialog_message">เครือข่ายของคุณอาจเข้าถึง GitHub ได้ยาก Duck Detector สามารถตรวจสอบและดาวน์โหลดอัปเดต Nightly ผ่านบริการเร่งความเร็วของบุคคลที่สาม gh-proxy.com คุณสามารถเปลี่ยนได้ภายหลังในการตั้งค่า</string>
+    <string name="github_acceleration_dialog_enable">เปิดใช้</string>
+    <string name="github_acceleration_dialog_decline">ไม่ใช่ตอนนี้</string>
+</resources>

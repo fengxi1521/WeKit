@@ -1,0 +1,61 @@
+<!--
+Copyright 2026 Duck Apps Contributor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+<resources>
+
+    <string name="bootloader_section_boot_state">Estado de inicialização</string>
+    <string name="bootloader_section_attestation">Atestação</string>
+    <string name="bootloader_section_boot_properties">Propriedades de inicialização</string>
+    <string name="bootloader_section_consistency">Consistência</string>
+    <string name="bootloader_section_impact">Impacto</string>
+    <string name="bootloader_section_detection_methods">Métodos de detecção</string>
+    <string name="bootloader_section_scan_summary">Resumo da verificação</string>
+    <string name="bootloader_copy_title">Bootloader</string>
+    <string name="bootloader_copy_verdict_loading">Verificando estado de boot e evidências de Verified Boot</string>
+    <string name="bootloader_copy_summary_failed">A varredura do bootloader falhou antes de as evidências poderem ser reunidas.</string>
+    <string name="bootloader_copy_summary_danger">Estado desbloqueado, contradições de Attestation, confiança de certificado quebrada ou falhas de Verified Boot indicam confiança reduzida do dispositivo.</string>
+    <string name="bootloader_copy_summary_warning">A cadeia de boot não está obviamente quebrada, mas sinais de root personalizado, apenas-software, Widevine DRM ou coerência entre fontes ainda precisam de revisão.</string>
+    <string name="bootloader_copy_summary_properties_only">As propriedades de boot parecem conservadoras, mas o resultado recorre a sinais legíveis por software porque o RootOfTrust de Attestation estava indisponível.</string>
+    <string name="bootloader_copy_summary_unavailable">Nem o RootOfTrust de Attestation nem as propriedades de boot legíveis expuseram dados suficientes para um veredito confiável de bootloader.</string>
+    <string name="bootloader_copy_summary_clean">Nenhuma contradição de desbloqueio ou integridade foi observada nas evidências de boot disponíveis. As verificações individuais mostram a cobertura de comparação.</string>
+    <string name="bootloader_copy_fact_state">Estado</string>
+    <string name="bootloader_copy_fact_tier">Nível</string>
+    <string name="bootloader_copy_fact_trust">Confiança</string>
+    <string name="bootloader_copy_value_pending">Pendente</string>
+    <string name="bootloader_copy_value_error">Erro</string>
+    <string name="bootloader_copy_state_verified">verificado</string>
+    <string name="bootloader_copy_state_failed">Falhou</string>
+    <string name="bootloader_copy_state_unknown">Desconhecido</string>
+    <string name="bootloader_copy_proof_properties">Props</string>
+    <string name="bootloader_copy_proof_unavailable">N/D</string>
+    <string name="bootloader_copy_tier_software">Software</string>
+    <string name="bootloader_copy_tier_none">Nenhum</string>
+    <string name="bootloader_copy_tier_unknown">Desconhecido</string>
+    <string name="bootloader_copy_trust_factory">Fábrica</string>
+    <string name="bootloader_copy_trust_unknown">Desconhecido</string>
+    <plurals name="bootloader_copy_verdict_critical">
+        <item quantity="one">%1$s sinal de integridade crítica de boot</item>
+        <item quantity="other">%1$s sinais de integridade crítica de boot</item>
+    </plurals>
+    <plurals name="bootloader_copy_verdict_drm_review">
+        <item quantity="one">%1$s sinal de consistência de DRM precisa de revisão</item>
+        <item quantity="other">%1$s sinais de consistência de DRM precisam de revisão</item>
+    </plurals>
+    <plurals name="bootloader_copy_verdict_boot_review">
+        <item quantity="one">%1$s sinal de estado de boot precisa de revisão</item>
+        <item quantity="other">%1$s sinais de estado de boot precisam de revisão</item>
+    </plurals>
+</resources>

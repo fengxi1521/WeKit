@@ -1,0 +1,46 @@
+<!--
+Copyright 2026 Duck Apps Contributor
+If you have any questions, suggestions, or other inquiries, please email Eltavine <me@eltavine.com>.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+<resources>
+    <string name="update_dialog_title">Nightly 更新があります</string>
+    <string name="update_version_change">%1$s → %2$s</string>
+    <string name="update_branch_hash_label">ブランチとコミット</string>
+    <string name="update_author_label">最新コミットの作成者</string>
+    <string name="update_time_label">更新日時</string>
+    <string name="update_changelog_title">現在のビルド以降の変更</string>
+    <plurals name="update_remaining_commits">
+        <item quantity="one">ほか 1 件のコミットは省略されています</item>
+        <item quantity="other">ほか %1$d 件のコミットは省略されています</item>
+    </plurals>
+    <string name="update_remaining_commits_unknown">それ以前のコミットは省略されている場合があります</string>
+    <string name="update_later">後で</string>
+    <string name="update_view_changes">GitHub ですべての変更を表示</string>
+    <string name="update_download">ダウンロード</string>
+    <string name="update_download_progress">ダウンロード中 %1$d%%</string>
+    <string name="update_download_retry">再試行</string>
+    <string name="update_download_failed">更新をダウンロードまたは検証できませんでした</string>
+    <string name="update_download_failed_manifest">リリース情報を確認できませんでした</string>
+    <string name="update_download_failed_size">APK のサイズが公開された値と一致しません</string>
+    <string name="update_download_failed_checksum">APK の SHA-256 検証に失敗しました</string>
+    <string name="update_download_failed_network">ネットワーク経由で APK をダウンロードできませんでした</string>
+    <string name="update_download_failed_storage">この端末に APK を保存できませんでした</string>
+    <string name="update_install">インストール</string>
+    <string name="github_acceleration_dialog_title">GitHub アクセラレーションを有効にしますか？</string>
+    <string name="github_acceleration_dialog_message">お使いのネットワークから GitHub に接続しにくい場合があります。Duck Detector はサードパーティの高速化サービス gh-proxy.com を介して Nightly 更新を確認・ダウンロードできます。この設定は後から変更できます。</string>
+    <string name="github_acceleration_dialog_enable">有効にする</string>
+    <string name="github_acceleration_dialog_decline">今はしない</string>
+</resources>

@@ -1,0 +1,108 @@
+<!--
+Copyright 2026 Duck Apps Contributor
+If you have any questions, suggestions, or other inquiries, please email Eltavine <me@eltavine.com>.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+<resources>
+    <string name="settings_important_title">مهم</string>
+    <string name="settings_important_why">لماذا Duck Detector؟</string>
+    <string name="settings_important_intro">Duck Detector أداة لفحص بيئة أجهزة Android، مشابهة لتطبيق Momo.</string>
+    <string name="settings_important_context">قد يكون الانشغال المفرط بما إذا كانت بيئة الجهاز «طبيعية» مبالغًا فيه، لكن بعض التطبيقات والخدمات تعامل المستخدمين بالفعل بشكل مختلف بناءً على سلامة الجهاز وبيئة النظام وإشارات المخاطر الأخرى.</string>
+    <string name="settings_important_consequences">قد يشمل ذلك طلب تحقق إضافي من الهوية أو تقييد الميزات أو رفض تقديم الخدمة أو فرض ضوابط مخاطر غير شفافة. وقد لا تتلقى إشعارًا واضحًا أو تعرف سبب معاملة جهازك بشكل مختلف.</string>
+    <string name="settings_important_goal">يهدف Duck Detector إلى إظهار إشارات بيئة الجهاز التي تبقى مبهمة عادةً.</string>
+    <string name="settings_important_evidence">نقدم نتائج تشخيصية وأدلة داعمة، بدلًا من أن نقرر نيابةً عن تطبيقات الجهات الخارجية ما إذا كان جهازك جديرًا بالثقة.</string>
+    <string name="author_wall_title">المساهمون</string>
+    <string name="author_wall_hint">اسحب للتنقل · استخدم إصبعين للتكبير والتصغير · انقر لعرض التفاصيل</string>
+    <string name="author_wordmark_hint">باعد بين إصبعين للتكبير واستكشاف أحرف من أسماء المساهمين</string>
+    <string name="author_details_title">تفاصيل المساهم</string>
+    <string name="author_view_details">عرض التفاصيل</string>
+    <string name="author_view_github">عرض على GitHub</string>
+    <string name="author_details_close">إغلاق</string>
+    <string name="about_clipboard_build_hash_line">مُعرف البناء: %1$s</string>
+    <string name="about_clipboard_build_time_line">وقت البناء (UTC): %1$s UTC</string>
+    <string name="about_clipboard_label">معلومات بناء Duck Detector</string>
+    <string name="about_clipboard_version_line">الإصدار: %1$s (%2$d)</string>
+    <string name="about_copy_build_info_summary">نسخ الإصدار ووقت البناء ومُعرف البناء</string>
+    <string name="about_copy_toast">تم نسخ معلومات البناء</string>
+    <string name="about_label_build_hash">مُعرف البناء</string>
+    <string name="about_label_build_time">وقت البناء</string>
+    <string name="about_label_copy_build_info">نسخ معلومات البناء</string>
+    <string name="about_label_email">البريد الإلكتروني</string>
+    <string name="about_label_privacy">الخصوصية / استخدام البيانات</string>
+    <string name="about_label_version">الإصدار</string>
+    <string name="about_label_website">الموقع الإلكتروني</string>
+    <string name="about_privacy_summary">تعمل الفحوصات محليًا ولا تُرفع نتائج الكشف. عند الطلب أو عند بدء التشغيل إذا كان البحث التلقائي مفعّلًا، يتصل التطبيق بـ GitHub لجلب بيانات تحديث Nightly (عبر gh-proxy.com عند تفعيل تسريع GitHub). يظل تحديث CRL عبر الإنترنت اختياريًا.</string>
+    <string name="about_subtitle">روابط المشروع وبيانات البناء.</string>
+    <string name="about_title">حول</string>
+    <string name="about_value_build_time">%1$s UTC</string>
+    <string name="about_value_version">%1$s (%2$d)</string>
+    <string name="author_summary_alex">SELinux(C++, Kotlin)</string>
+    <string name="author_summary_baka">TEE و Zygisk</string>
+    <string name="author_summary_eltavine">ساهم في واجهة المستخدم و C++ و ASM و Kotlin.</string>
+    <string name="author_summary_lingqing">TEE</string>
+    <string name="author_summary_mirin">UI</string>
+    <string name="author_summary_sqmy">Kotlin</string>
+    <string name="author_summary_victor">CI</string>
+    <string name="author_summary_wxx">CI ‏(Kotlin)</string>
+    <string name="author_summary_xiaotong">TEE ‏(C++، Kotlin)</string>
+    <string name="github_acceleration_footer">gh-proxy.com خدمة تابعة لجهة خارجية. أثناء التفعيل، تمر عمليات التحقق من التحديثات وتنزيلات Nightly عبرها بدلًا من الاتصال بـ GitHub مباشرة. ولا يمكنها تمرير مقارنة الالتزامات، لذا قد لا يعرض مربع حوار التحديث إلا أحدث التزام.</string>
+    <string name="github_acceleration_summary">التحقق من تحديثات Nightly وتنزيلها عبر gh-proxy.com</string>
+    <string name="github_acceleration_title">تسريع GitHub</string>
+    <string name="licenses_dialog_close">إغلاق</string>
+    <string name="licenses_dialog_home_page">الصفحة الرئيسية</string>
+    <string name="licenses_dialog_no_license_text">لا يتوفر نص ترخيص.</string>
+    <string name="licenses_dialog_open">فتح</string>
+    <string name="licenses_dialog_source_repo">مستودع المصدر</string>
+    <string name="licenses_dialog_version">الإصدار %1$s</string>
+    <string name="licenses_entry_subtitle">استعرض مشاريع الجهات الخارجية المضمَّنة في هذا البناء واطّلع على إشعارات تراخيصها.</string>
+    <string name="licenses_entry_title">مكتبات مفتوحة المصدر</string>
+    <string name="licenses_inventory_subtitle">اضغط على أي dependency لعرض نص الترخيص وروابط المشروع الأصلي.</string>
+    <string name="licenses_inventory_title">فهرس المكتبات المضمَّنة</string>
+    <string name="licenses_screen_back">رجوع</string>
+    <string name="licenses_screen_subtitle">مكونات الجهات الخارجية المضمَّنة في هذا البناء.</string>
+    <string name="licenses_screen_title">تراخيص المصادر المفتوحة</string>
+    <string name="settings_section_detection">خيارات الكشف</string>
+    <string name="settings_section_network">الشبكة</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="update_settings_label">التحقق من التحديثات</string>
+    <string name="update_status_available">يتوفر إصدار Nightly أحدث؛ اضغط للتفاصيل</string>
+    <string name="update_status_checking">جارٍ التحقق من GitHub…</string>
+    <string name="update_status_current">لديك أحدث إصدار Nightly</string>
+    <string name="update_status_failed">تعذر التحقق من GitHub؛ اضغط لإعادة المحاولة</string>
+    <string name="automatic_update_checks_title">البحث عن تحديثات تلقائيًا</string>
+    <string name="automatic_update_checks_summary">ابحث عن تحديثات Nightly على GitHub تلقائيًا عند بدء التشغيل أو يدويًا فقط من الإعدادات. يتطلب التنزيل تأكيدك دائمًا.</string>
+    <string name="update_status_idle">اضغط للبحث عن تحديثات Main Nightly على GitHub</string>
+    <string name="settings_section_appearance">المظهر</string>
+    <string name="author_summary_5ec1cff">اكتشاف نتائج إيجابية كاذبة في SELinux وLSPosed</string>
+    <string name="author_summary_947409161">الترجمة الأوكرانية</string>
+    <string name="author_summary_aviraxp">الإبلاغ عن نتائج إيجابية كاذبة في SELinux وLSPosed</string>
+    <string name="author_summary_coolzyd">فحص النواة</string>
+    <string name="author_summary_default">مساهم</string>
+    <string name="author_summary_hsskyboy">إصلاحات المستودع وفحص النواة</string>
+    <string name="author_summary_qwq233">TEE</string>
+    <string name="author_summary_searchur">لوحة المعلومات وDangerous Apps وZygisk</string>
+    <string name="author_summary_sinanb9">تقرير انهيار SELinux App Zygote وآثار النواة</string>
+    <string name="author_summary_wuying">التحقق من قابلية تطبيق طريقة الكشف عن سلوك «KSU throne hunt».</string>
+    <string name="author_summary_zg089">الترجمة العربية</string>
+    <string name="settings_ui_style_title">نمط الواجهة</string>
+    <string name="settings_ui_style_description">اختر مظهر Duck Detector</string>
+    <string name="settings_style_miuix">MIUIX</string>
+    <string name="settings_style_material">Material</string>
+    <string name="settings_manage_permissions">إدارة أذونات التطبيق</string>
+    <string name="settings_section_language">اللغة</string>
+    <string name="settings_language_title">لغة التطبيق</string>
+    <string name="settings_language_description">اختر اللغة المستخدمة في Duck Detector.</string>
+    <string name="settings_language_system">استخدام لغة النظام</string>
+</resources>

@@ -1,0 +1,46 @@
+<!--
+Copyright 2026 Duck Apps Contributor
+If you have any questions, suggestions, or other inquiries, please email Eltavine <me@eltavine.com>.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+<resources>
+    <string name="update_dialog_title">发现 Nightly 更新</string>
+    <string name="update_version_change">%1$s → %2$s</string>
+    <string name="update_branch_hash_label">分支与提交</string>
+    <string name="update_author_label">最新提交作者</string>
+    <string name="update_time_label">更新时间</string>
+    <string name="update_changelog_title">自当前构建以来的更改</string>
+    <plurals name="update_remaining_commits">
+        <item quantity="one">另有 1 个提交未展示</item>
+        <item quantity="other">另有 %1$d 个提交未展示</item>
+    </plurals>
+    <string name="update_remaining_commits_unknown">可能还有更早的提交未展示</string>
+    <string name="update_later">稍后</string>
+    <string name="update_view_changes">在 GitHub 查看全部更改</string>
+    <string name="update_download">下载</string>
+    <string name="update_download_progress">正在下载 %1$d%%</string>
+    <string name="update_download_retry">重试</string>
+    <string name="update_download_failed">无法下载或验证更新</string>
+    <string name="update_download_failed_manifest">无法核实版本信息</string>
+    <string name="update_download_failed_size">APK 大小与发布信息不符</string>
+    <string name="update_download_failed_checksum">APK 的 SHA-256 校验未通过</string>
+    <string name="update_download_failed_network">无法通过网络下载 APK</string>
+    <string name="update_download_failed_storage">无法将 APK 保存到此设备</string>
+    <string name="update_install">安装</string>
+    <string name="github_acceleration_dialog_title">开启 GitHub 加速？</string>
+    <string name="github_acceleration_dialog_message">您当前所在地区访问 GitHub 可能较为困难。开启后，Duck Detector 将通过第三方加速服务 gh-proxy.com 检查和下载 Nightly 更新。之后可随时在设置中更改。</string>
+    <string name="github_acceleration_dialog_enable">开启加速</string>
+    <string name="github_acceleration_dialog_decline">暂不开启</string>
+</resources>
