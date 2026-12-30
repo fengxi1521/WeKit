@@ -24,6 +24,7 @@ import com.xiao.feng.utils.strings.isGroupChatWxId
 import com.xiao.feng.utils.strings.stripWxId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -68,8 +69,6 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_KNOWN_GROUPS_BASELINE = "at_reply_known_groups_baseline_done"
     private const val KEY_QUOTE_SOURCE = "at_reply_quote_source"
     private const val KEY_QUOTE_PROBABILITY = "at_reply_quote_probability"
-    private const val KEY_WINDOW_SECONDS = "at_reply_window_seconds"
-    private const val KEY_WINDOW_MAX_REPLIES = "at_reply_window_max_replies"
     private const val KEY_API_KEY = "at_reply_api_key"
     private const val KEY_REPLY_EVERY_N_ATS = "at_reply_every_n_ats"
 
@@ -102,56 +101,26 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** @ 回复引用对方消息的概率 (0-100); 其余情况直接发送。 */
     var quoteProbability: Int by prefOption(KEY_QUOTE_PROBABILITY, 100)
 
-    /** 频率限制窗口(秒); 0 表示不限制。窗口内同一群最多回复 [windowMaxReplies] 次 @。 */
-    var windowSeconds: Int by prefOption(KEY_WINDOW_SECONDS, 10)
-
-    /** 频率限制窗口内最多回复几次 @。 */
-    var windowMaxReplies: Int by prefOption(KEY_WINDOW_MAX_REPLIES, 1)
-
     /** 艾特回复专用的 API Key; 为空时沿用「AI 聊天」里的配置。 */
     var apiKey: String by prefOption(KEY_API_KEY, "")
 
-    /** 每累计被 @ 这么多次才回复一次; 1 表示每次被 @ 都回复。 */
+    /**
+     * 合并阈值: 一次待回复队列里累计被 @ 达到这个次数时, 只回一条。
+     * 没达到阈值则一条 @ 换一条回复, 所以 1~3 次各回各的, 4 次合并且只回 1 条。
+     */
     var replyEveryNAts: Int by prefOption(KEY_REPLY_EVERY_N_ATS, 4)
 
-    /** `会话 -> 已累计但还没换来回复的 @ 次数`。 */
-    private val pendingAtCounts = HashMap<String, Int>()
+    /** 等待中的 @ 批次: 定时器到期后一次性取走, 再决定逐条回还是合并成一条。 */
+    private val pendingAtLock = Any()
+    private val pendingAtBatches = HashMap<String, MutableList<PendingAtMessage>>()
+    private val pendingAtJobs = HashMap<String, Job>()
 
-    /**
-     * 记录一次 @, 并判断这一次是否轮到回复: 每累计 [replyEveryNAts] 次只回 1 次,
-     * 计数满额后清零重新累计, 所以被 @ 第 4/8/12 次时才开口。
-     */
-    private fun consumeAtTrigger(talker: String): Boolean {
-        val everyN = replyEveryNAts.coerceIn(1, 20)
-        if (everyN <= 1) return true
-        synchronized(pendingAtCounts) {
-            val count = (pendingAtCounts[talker] ?: 0) + 1
-            if (count < everyN) {
-                pendingAtCounts[talker] = count
-                return false
-            }
-            pendingAtCounts[talker] = 0
-            return true
-        }
-    }
-
-    /** `会话 -> 窗口内已经用掉的回复时间戳`; 防止被连续 @ 时刷屏。 */
-    private val recentAtReplies = HashMap<String, ArrayDeque<Long>>()
-
-    /** 取用一次本群的 @ 回复额度; 超出窗口内上限时返回 false。 */
-    private fun consumeReplyQuota(talker: String): Boolean {
-        val windowMillis = windowSeconds.coerceIn(0, 600) * 1000L
-        if (windowMillis <= 0L) return true
-        val maxReplies = windowMaxReplies.coerceIn(1, 20)
-        val now = System.currentTimeMillis()
-        synchronized(recentAtReplies) {
-            val times = recentAtReplies.getOrPut(talker) { ArrayDeque() }
-            while (times.isNotEmpty() && now - times.first() >= windowMillis) times.removeFirst()
-            if (times.size >= maxReplies) return false
-            times.addLast(now)
-            return true
-        }
-    }
+    private class PendingAtMessage(
+        val text: String,
+        val sender: String,
+        val msgId: Long,
+        val createTime: Long,
+    )
 
     /** 该群是否在抢到红包后的有效时间内。 */
     private fun grabbedRecently(talker: String): Boolean {
@@ -241,7 +210,11 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         scope.cancel()
         scope = newScope()
         synchronized(dedupKeys) { dedupKeys.clear() }
-        synchronized(recentAtReplies) { recentAtReplies.clear() }
+        synchronized(pendingAtLock) {
+            pendingAtJobs.values.forEach { it.cancel() }
+            pendingAtJobs.clear()
+            pendingAtBatches.clear()
+        }
     }
 
     override fun onInsert(table: String, values: ContentValues) {
@@ -360,17 +333,10 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         val createTime = values.getAsLong("createTime") ?: 0L
         val key = "$talker|$msgId|$createTime|$text"
         if (!markDedup(key)) return
-        // 每累计被 @ 若干次才回一次: 没轮到就静默跳过, 不计入下面的时间窗口额度。
-        if (trigger == ReplyTrigger.AT && !consumeAtTrigger(talker)) {
-            WeLogger.i(TAG, "at reply skipped by count gate talker=$talker every=$replyEveryNAts")
-            return
-        }
-        // 短时间内被连续 @ 时只回设定的次数, 避免刷屏。
-        if (trigger == ReplyTrigger.AT && !consumeReplyQuota(talker)) {
-            WeLogger.i(
-                TAG,
-                "at reply throttled talker=$talker window=${windowSeconds}s max=$windowMaxReplies",
-            )
+        // @ 回复先入队, 等一个「回复延迟」再统一处理: 期间同一会话的新 @ 会并进同一批,
+        // 这样密集 @ 才能按阈值合并成一条, 而不是每条各回一条。
+        if (trigger == ReplyTrigger.AT) {
+            enqueueAtReply(talker, PendingAtMessage(text, sender, msgId, createTime))
             return
         }
 
@@ -435,6 +401,73 @@ object AtReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             } finally {
                 runCatching { wakeLock?.release() }
             }
+        }
+    }
+
+    /** 入队一条 @, 并确保该会话有一个等待中的定时器。 */
+    private fun enqueueAtReply(talker: String, message: PendingAtMessage) {
+        synchronized(pendingAtLock) {
+            pendingAtBatches.getOrPut(talker) { mutableListOf() } += message
+            if (pendingAtJobs[talker]?.isActive == true) return
+            pendingAtJobs[talker] = scope.launch { flushAtBatch(talker) }
+        }
+    }
+
+    /**
+     * 等「回复延迟」后处理这一批 @: 条数达到阈值就只用最后一条回一句, 否则一条 @ 换一条回复。
+     * 所以 1~3 次各回各的, 4 次及以上只回一条。
+     */
+    private suspend fun flushAtBatch(talker: String) {
+        delay(REPLY_DEBOUNCE_MILLIS + replyDelaySeconds.coerceAtLeast(0) * 1000L)
+        val batch = synchronized(pendingAtLock) {
+            pendingAtJobs.remove(talker)
+            pendingAtBatches.remove(talker)
+        } ?: return
+        val threshold = replyEveryNAts.coerceIn(1, 20)
+        val replies = if (batch.size >= threshold) listOf(batch.last()) else batch
+        WeLogger.i(
+            TAG,
+            "at batch talker=$talker received=${batch.size} threshold=$threshold replies=${replies.size}",
+        )
+        replies.forEach { replyToAt(talker, it) }
+    }
+
+    /** 生成并发送一条 @ 回复; 合并后只用最后一条消息去回应。 */
+    private suspend fun replyToAt(talker: String, message: PendingAtMessage) {
+        val wakeLock = acquireReplyWakeLock()
+        try {
+            val answer = runCatching {
+                AiChat.requestReplyFor(
+                    talker,
+                    message.sender,
+                    message.text,
+                    persona,
+                    contextCount.coerceIn(0, 50),
+                    quotedText = null,
+                    apiKeyOverride = apiKey,
+                )
+            }.onFailure {
+                WeLogger.w(TAG, "failed to generate reply for $talker", it)
+            }.getOrNull() ?: return
+
+            val probability = if (quoteSource) quoteProbability else 0
+            val useQuote = message.sender.isNotBlank() &&
+                (probability >= 100 || (probability > 0 && Random.nextInt(100) < probability))
+            val sent = if (useQuote) {
+                runCatching {
+                    AiChat.sendQuotedOrMentioned(
+                        talker, message.sender, message.msgId, message.createTime, answer
+                    )
+                }.getOrDefault(false)
+            } else {
+                runCatching { WeMessageApi.sendText(talker, answer) }.getOrDefault(false)
+            }
+            WeLogger.i(
+                TAG,
+                "reply trigger=AT talker=$talker sender=${message.sender} quoted=$useQuote sent=$sent",
+            )
+        } finally {
+            runCatching { wakeLock?.release() }
         }
     }
 

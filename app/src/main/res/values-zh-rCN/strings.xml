@@ -4647,8 +4647,8 @@
     <string name="at_reply_api_key_hint">留空则沿用「AI 聊天」里的 Key</string>
     <string name="at_reply_window_max_title">窗口内最多回复</string>
     <string name="at_reply_window_max_description">同一群在这段时间内最多回应几次 @</string>
-    <string name="at_reply_every_n_title">每被 @ 几次回复一次</string>
-    <string name="at_reply_every_n_description">被 @ 的次数累计到设定值才回应一次，之后重新计数；1 表示每次被 @ 都回应</string>
+    <string name="at_reply_every_n_title">每被 @ 几次只回一条</string>
+    <string name="at_reply_every_n_description">在一次回复延迟内累计被 @ 达到这个次数时只回一条；少于这个次数则一条 @ 对应一条回复</string>
     <string name="at_reply_context_title">上下文条数</string>
     <string name="at_reply_context_description">回复前分析最近多少条群消息；条数越多越不容易答非所问，0 表示只看被 @ 的那一条</string>
     <string name="at_reply_persona_title">人设提示词</string>
