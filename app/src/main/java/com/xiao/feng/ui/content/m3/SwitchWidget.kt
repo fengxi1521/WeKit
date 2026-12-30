@@ -21,7 +21,6 @@ import androidx.compose.ui.state.ToggleableState
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Check
 import com.composables.icons.materialsymbols.outlined.Close
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 
 /**
  * A setting widget with a [Switch] trailing content.
@@ -93,34 +92,24 @@ fun SwitchWidget(
         clickHaptic = null,
         description = description
     ) { interactionSource ->
-        // 宿主内用 Glasmio 的 iOS 开关; 宿主外(独立 window 的弹窗)必须回退 M3,
-        // 否则玻璃材质找不到 backdrop 会崩。
-        if (LocalGlasmioAvailable.current) {
-            GlasmioSwitch(
-                modifier = Modifier.clearAndSetSemantics {},
-                checked = checked,
-                onCheckedChange = handleCheckedChange,
-            )
-        } else {
-            Switch(
-                modifier = Modifier.clearAndSetSemantics {},
-                enabled = enabled,
-                checked = checked,
-                interactionSource = interactionSource,
-                colors = SwitchDefaults.colors(
-                    checkedIconColor = MaterialTheme.colorScheme.primary,
-                    uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                ),
-                thumbContent = {
-                    Icon(
-                        imageVector = if (checked) MaterialSymbols.Outlined.Check else MaterialSymbols.Outlined.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                    )
-                },
-                // Use the switch's own touch handling when the left and trailing areas are separate.
-                onCheckedChange = if (separateClickAreas) handleCheckedChange else null
-            )
-        }
+        Switch(
+            modifier = Modifier.clearAndSetSemantics {},
+            enabled = enabled,
+            checked = checked,
+            interactionSource = interactionSource,
+            colors = SwitchDefaults.colors(
+                checkedIconColor = MaterialTheme.colorScheme.primary,
+                uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            ),
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) MaterialSymbols.Outlined.Check else MaterialSymbols.Outlined.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                )
+            },
+            // Use the switch's own touch handling when the left and trailing areas are separate.
+            onCheckedChange = if (separateClickAreas) handleCheckedChange else null
+        )
     }
 }
