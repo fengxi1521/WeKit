@@ -179,6 +179,11 @@ object ConversationAggregation : ClickableFeature(),
     @Volatile
     private var folderByMember: Map<String, String> = emptyMap()
 
+    // 成员索引 (folderByMember) 是否已由一次完整收敛建立。首次收敛前所有会话都"不在归拢里",
+    // 此时不能按成员归属丢弃刷新请求。
+    @Volatile
+    private var memberIndexReady = false
+
     private val suppressQueryRewrite = ThreadLocal.withInitial { false }
 
     // Reactive refresh: WeChat updates member conversation rows (new message / read state)
@@ -290,6 +295,7 @@ object ConversationAggregation : ClickableFeature(),
                 WeDatabaseApi.transaction { clearStaleFolderMappings() }
                 membersByFolder = emptyMap()
                 folderByMember = emptyMap()
+                memberIndexReady = false
                 folderMembersCache.clear()
                 fallbackAvatarCache.clear()
             }
@@ -581,7 +587,15 @@ object ConversationAggregation : ClickableFeature(),
         val handler = refreshHandler ?: return
         // Never block WeChat's database thread on our Room-backed folder config. An unloaded cache
         // means the first reconcile hasn't run yet; there is nothing to refresh in that state.
-        if (foldersCache?.isEmpty() != false) return
+        val folders = foldersCache ?: return
+        if (folders.isEmpty()) return
+        // 不属于任何归拢的会话写入改不了归拢摘要: 免费聊天时每条消息/已读状态都会走到这里, 直接丢弃。
+        // 自动/SQL 归拢随时可能新增成员, 它们仍需要按成员变化触发定期收敛, 所以只在这种归拢为空时短路。
+        if (memberIndexReady && username != null && username !in folderByMember &&
+            folders.none { it.type != FolderType.MANUAL }
+        ) {
+            return
+        }
         if (username == null) {
             refreshAllFolders.set(true)
         } else {
@@ -1468,6 +1482,7 @@ object ConversationAggregation : ClickableFeature(),
 
                 membersByFolder = desiredMembers
                 folderByMember = desiredOwners
+                memberIndexReady = true
                 fallbackAvatarCache.clear()
                 desiredMembers.forEach { (folderId, members) ->
                     folderMembersCache[folderId] = members

@@ -359,7 +359,6 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.miuix.blur)
-    implementation(libs.miuix.shader)
     implementation(libs.miuix.nav)
     implementation(libs.scripta.editor)
     implementation(libs.materialkolor)

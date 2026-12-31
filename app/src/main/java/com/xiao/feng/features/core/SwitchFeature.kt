@@ -21,8 +21,16 @@ abstract class SwitchFeature : BaseFeature() {
     protected open val shouldEnableOnStartup: Boolean
         get() = _isEnabled
 
-    fun loadPersistedState() {
-        _isEnabled = KvStore.getBoolOrDef(technicalId, defaultEnabled)
+    /**
+     * Applies the cached user preference from [stored].
+     *
+     * [stored] is the single-query snapshot of every boolean preference ([KvStore.getBooleanEntries]);
+     * a technicalId absent from it was never stored, so the feature keeps [defaultEnabled]. Reading
+     * per feature instead costs one SQLite query on the cold-start main thread for each of the
+     * 250+ switch features.
+     */
+    fun loadPersistedState(stored: Map<String, Boolean>) {
+        _isEnabled = stored[technicalId] ?: defaultEnabled
     }
 
     final override fun startup() {

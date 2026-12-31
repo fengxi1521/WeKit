@@ -2,6 +2,7 @@ package com.xiao.feng.features.core
 
 import com.xiao.feng.R
 import com.xiao.feng.constants.Preferences
+import com.xiao.feng.data.KvStore
 import com.xiao.feng.featurepoints.FeaturePointsTable
 import com.xiao.feng.featurepoints.abc.IResolveDex
 import com.xiao.feng.features.items.beautify.BeautifyConversationList
@@ -22,7 +23,9 @@ object FeaturesLoader {
 
     fun loadFeatures() {
         val allFeatures = FeaturesProvider.ALL_FEATURES
-        allFeatures.filterIsInstance<SwitchFeature>().forEach(SwitchFeature::loadPersistedState)
+        // 冷启动时逐个读取开关状态会在主线程上触发 250+ 次 SQLite 查询, 这里一次取回全部布尔偏好。
+        val storedSwitches = KvStore.getBooleanEntries()
+        allFeatures.filterIsInstance<SwitchFeature>().forEach { it.loadPersistedState(storedSwitches) }
         if (TargetProcesses.isInMain) {
             // Migrate even when grouping is disabled or its legacy style needs reading. Reading
             // legacy style later could mistake a new beauty toggle for the user's pre-upgrade choice.
