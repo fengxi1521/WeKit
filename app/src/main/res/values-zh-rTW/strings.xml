@@ -4272,7 +4272,7 @@
 
     <string name="chat_background_dim_title">壓暗程度</string>
     <string name="chat_background_dim_level">壓暗程度</string>
-    <string name="chat_background_dim_level_description">0% 保持壁紙原樣，100% 完全變黑</string>
+    <string name="chat_background_dim_level_description" formatted="false">0% 保持壁紙原樣，100% 完全變黑</string>
 
     <string name="chat_message_text_appearance_title">文字外觀</string>
     <string name="chat_message_text_size_title">文字大小</string>
