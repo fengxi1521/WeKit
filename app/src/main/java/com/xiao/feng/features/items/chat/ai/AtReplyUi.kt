@@ -105,8 +105,6 @@ fun showAtReplyDialog(context: Context) {
                                             onConfirm = { selected ->
                                                 targets = selected
                                                 AtReply.targets = selected
-                                                // 清空选择表示「全部群聊」, 此时旧的单群排除不再适用。
-                                                if (selected.isEmpty()) AtReply.excludedTargets = emptySet()
                                                 this.onDismiss()
                                             },
                                         )

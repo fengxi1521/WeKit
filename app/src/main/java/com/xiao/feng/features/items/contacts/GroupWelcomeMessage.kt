@@ -50,7 +50,6 @@ object GroupWelcomeMessage : ClickableFeature(),
     private const val KEY_TEMPLATE = "group_welcome_template"
     private const val KEY_EMOJIS = "group_welcome_emojis"
 
-    private const val KEY_ENABLED_PREFIX = "group_welcome_enabled_"
     private const val KEY_TEMPLATE_PREFIX = "group_welcome_template_"
 
     /** Guards against a full re-sync (or a large batch add) turning into message spam. */
@@ -58,7 +57,7 @@ object GroupWelcomeMessage : ClickableFeature(),
     private const val SEND_DELAY_MILLIS = 1500L
     private const val MAX_DEDUP_KEYS = 256
 
-    /** 生效群聊; 空集合表示全部群聊。 */
+    /** 生效群聊白名单; 空集合表示不对任何群聊发送欢迎, 需明确勾选。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
 
     /** 全局欢迎文案; 留空时回退到旧版的分群文案。 */
@@ -67,10 +66,7 @@ object GroupWelcomeMessage : ClickableFeature(),
     /** 欢迎时额外随机发送一个本地表情文件。 */
     var emojiPaths: Set<String> by prefOption(KEY_EMOJIS, emptySet<String>())
 
-    fun isEnabledForGroup(groupId: String): Boolean {
-        if (!KvStore.getBoolOrDef(KEY_ENABLED_PREFIX + groupId, true)) return false
-        return targets.isEmpty() || groupId in targets
-    }
+    fun isEnabledForGroup(groupId: String): Boolean = groupId in targets
 
     fun templateForGroup(groupId: String): String =
         template.ifBlank { KvStore.getStringOrDef(KEY_TEMPLATE_PREFIX + groupId, "") }

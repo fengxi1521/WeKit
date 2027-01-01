@@ -133,7 +133,7 @@ object AutoSolitaire : ClickableFeature(), WeDatabaseListenerApi.IInsertListener
         if ((values.getAsInteger("type") ?: 0) != APPMSG_MESSAGE_TYPE) return
         val talker = values.getAsString("talker") ?: return
         if (!talker.isGroupChatWxId) return
-        // 生效群聊与「艾特回复」共用, 空集合表示全部群。
+        // 生效群聊与「艾特回复」共用白名单, 空白名单不生效。
         if (!AtReply.isGroupEnabled(talker)) return
 
         val raw = values.getAsString("content") ?: return

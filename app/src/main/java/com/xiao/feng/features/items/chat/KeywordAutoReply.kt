@@ -183,10 +183,10 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
         }
     }
 
-    /** 规则自己的会话范围优先; 未单独指定时跟随全局 [targets]。 */
+    /** 规则自己的会话范围优先; 未单独指定时跟随全局 [targets]。两者均未包含本聊天时不生效。 */
     private fun AutoReplyRule.inScope(talker: String): Boolean {
         val effectiveTargets = if (targets.isNotEmpty()) targets else this@KeywordAutoReply.targets
-        return effectiveTargets.isEmpty() || talker in effectiveTargets
+        return talker in effectiveTargets
     }
 
     private fun AutoReplyRule.matches(text: String): Boolean {

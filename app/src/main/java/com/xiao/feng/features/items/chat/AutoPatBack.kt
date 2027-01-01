@@ -71,7 +71,6 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
 
     private const val TAG = "AutoPatBack"
     private const val KEY_TARGETS = "auto_pat_back_targets"
-    private const val KEY_EXCLUDED_TARGETS = "auto_pat_back_excluded_targets"
     private const val KEY_DELAY = "auto_pat_back_delay_seconds"
 
     /** 收到拍一拍后等待多久再回拍。 */
@@ -86,23 +85,15 @@ object AutoPatBack : ClickableFeature(), IResolveDex {
     /** `PatMsgExtension.insertPatMsg(talker, fromUser, pattedUser, ...)`: 拍一拍消息的唯一写入器。 */
     private val methodPatMsgInsert by dexMethod()
 
-    /** 生效会话; 为空表示所有聊天。 */
+    /** 生效会话白名单; 空集合表示不对任何会话回拍, 需明确勾选。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
 
-    /** 全部聊天模式下被单独关闭的会话; 只在 [targets] 为空时生效。 */
-    var excludedTargets: Set<String> by prefOption(KEY_EXCLUDED_TARGETS, emptySet<String>())
-
     /** 本会话当前是否生效; 输入栏长按菜单里的单会话开关用它显示状态。 */
-    fun isGroupEnabled(talker: String): Boolean =
-        if (targets.isEmpty()) talker !in excludedTargets else talker in targets
+    fun isGroupEnabled(talker: String): Boolean = talker in targets
 
     /** 输入栏长按: 只改当前会话的生效状态, 不影响其他聊天。 */
     fun setGroupEnabled(talker: String, enabled: Boolean) {
-        if (targets.isEmpty()) {
-            excludedTargets = if (enabled) excludedTargets - talker else excludedTargets + talker
-        } else {
-            targets = if (enabled) targets + talker else targets - talker
-        }
+        targets = if (enabled) targets + talker else targets - talker
     }
 
     /** 输入栏 "+" 菜单: 单击进完整配置, 长按只调总开关和当前群开关。 */

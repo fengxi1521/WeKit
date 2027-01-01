@@ -4459,7 +4459,7 @@
     <string name="ai_chat_bubble_min_title">最小间隔</string>
     <string name="ai_chat_bubble_max_title">最大间隔</string>
     <string name="keyword_auto_reply_targets_title">生效会话</string>
-    <string name="keyword_auto_reply_targets_empty">全部聊天</string>
+    <string name="keyword_auto_reply_targets_empty">未选择聊天（不生效）</string>
     <string name="keyword_auto_reply_targets_count">已选择 %1$d 个会话</string>
     <string name="keyword_auto_reply_targets_select">选择会话</string>
     <string name="xfeng_module_menu_entry">小枫模块</string>
@@ -4622,7 +4622,7 @@
     <string name="at_reply_name_exclude_mode_contains">不完全匹配</string>
     <string name="at_reply_name_exclude_mode_hint">高亮的是当前模式：不完全匹配 = 句子包含这个词就拦；完全匹配 = 整句话与关键词完全一致才拦</string>
     <string name="at_reply_auto_add_title">新群自动加入</string>
-    <string name="at_reply_auto_add_description">加入新的群聊后自动加入生效列表；生效群聊为空（全部群）时不生效</string>
+    <string name="at_reply_auto_add_description">加入新的群聊后自动把它加入生效群聊白名单，默认关闭</string>
     <string name="at_reply_switch_title">启用艾特回复</string>
     <string name="at_reply_switch_description">被 @ 时自动回复；关掉则完全不响应</string>
 
@@ -4633,7 +4633,7 @@
     <string name="at_reply_group_switch_title">本群生效</string>
     <string name="at_reply_group_switch_description">只影响本群；需保持上方总开关开启</string>
     <string name="at_reply_targets_title">生效群聊</string>
-    <string name="at_reply_targets_all">全部群聊</string>
+    <string name="at_reply_targets_all">未选择群聊（不生效）</string>
     <string name="at_reply_targets_count">%1$d 个群聊</string>
     <string name="at_reply_select_title">选择生效群聊</string>
     <string name="at_reply_delay_title">回复延迟</string>
@@ -4653,7 +4653,7 @@
     <string name="at_reply_persona_follow_ai">跟随 AI 聊天的人设</string>
 
     <string name="group_welcome_targets_title">生效群聊</string>
-    <string name="group_welcome_targets_all">全部群聊</string>
+    <string name="group_welcome_targets_all">未选择群聊（不生效）</string>
     <string name="group_welcome_targets_count">%1$d 个群聊</string>
     <string name="group_welcome_select_title">选择生效群聊</string>
     <string name="group_welcome_emojis_title">欢迎表情包</string>

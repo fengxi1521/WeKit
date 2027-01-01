@@ -98,7 +98,6 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private const val KEY_TARGETS = "auto_repeat_targets"
     private const val KEY_THRESHOLD = "auto_repeat_threshold"
     private const val KEY_THRESHOLD_MAX = "auto_repeat_threshold_max"
-    private const val KEY_MUTED_GROUPS = "auto_repeat_muted_groups"
     private const val KEY_INTERVAL_MINUTES = "auto_repeat_interval_minutes"
     private const val KEY_EXCLUDE_KEYWORDS = "auto_repeat_exclude_keywords"
     private const val KEY_EXCLUDE_EXACT = "auto_repeat_exclude_exact"
@@ -115,11 +114,8 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** 群消息正文开头的 `发送者wxid:\n` 前缀。 */
     private val SENDER_PREFIX_REGEX = Regex("""^([^:\n]+):\n""")
 
-    /** 生效会话; 为空表示所有聊天。 */
+    /** 生效会话白名单; 空集合表示不对任何会话自动复读, 需明确勾选。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
-
-    /** 单独关闭自动复读的群; 由输入栏「+」菜单长按切换。 */
-    var mutedGroups: Set<String> by prefOption(KEY_MUTED_GROUPS, emptySet<String>())
 
     /** 连续相同消息达到该条数后自动复读。 */
     var repeatThreshold: Int by prefOption(KEY_THRESHOLD, AUTO_REPEAT_DEFAULT_THRESHOLD)
@@ -211,8 +207,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (type != MessageType.TEXT.code && type != MessageType.STICKER.code) return
 
         val talker = values.getAsString("talker") ?: return
-        if (targets.isNotEmpty() && talker !in targets) return
-        if (talker in mutedGroups) return
+        if (talker !in targets) return
 
         val rawContent = values.getAsString("content") ?: return
         val sender = if (talker.isGroupChatWxId) {
@@ -311,21 +306,18 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     /** 「进群自动启用」入口: 把新群加入生效集合。 */
     fun addToGroup(groupId: String) {
-        if (targets.isEmpty()) return  // 全部模式, 无需追加
-        if (groupId in targets) return
-        targets = targets + groupId
+        if (groupId !in targets) targets = targets + groupId
     }
 
-    /** 「退群清理」入口: 从生效集合移除。 */
+    /** 「退群清理」入口: 从生效白名单移除。 */
     fun removeFromGroup(groupId: String) {
         if (groupId in targets) targets = targets - groupId
-        if (groupId in mutedGroups) mutedGroups = mutedGroups - groupId
     }
 
-    fun isGroupEnabled(groupId: String): Boolean = groupId !in mutedGroups
+    fun isGroupEnabled(groupId: String): Boolean = groupId in targets
 
     fun setGroupEnabled(groupId: String, enabled: Boolean) {
-        mutedGroups = if (enabled) mutedGroups - groupId else mutedGroups + groupId
+        targets = if (enabled) targets + groupId else targets - groupId
     }
 
     private fun isExcluded(token: String, entries: List<ExcludeKeyword>): Boolean =
@@ -582,10 +574,7 @@ fun showAutoRepeatGroupDialog(context: Context, talker: String) {
     showComposeDialog(context) {
         var enabled by remember { mutableStateOf(AutoRepeat.isEnabled) }
         var groupEnabled by remember { mutableStateOf(AutoRepeat.isGroupEnabled(talker)) }
-        // 「生效会话」选了具体聊天时, 本群可能不在其中; 这种情况下也是实际关闭的。
-        var inScope by remember {
-            mutableStateOf(AutoRepeat.targets.isEmpty() || talker in AutoRepeat.targets)
-        }
+
 
         AlertDialogContent(
             modifier = Modifier.fillMaxWidth(),
@@ -607,18 +596,13 @@ fun showAutoRepeatGroupDialog(context: Context, talker: String) {
                         SwitchWidget(
                             title = stringResource(R.string.auto_repeat_group_switch_title),
                             description = stringResource(R.string.auto_repeat_group_switch_description),
-                            checked = enabled && groupEnabled && inScope,
+                            checked = enabled && groupEnabled,
                             onCheckedChange = { checked ->
                                 groupEnabled = checked
                                 AutoRepeat.setGroupEnabled(talker, checked)
-                                if (checked) {
-                                    // 显示开启就必须真的生效: 补进生效会话并打开总开关。
-                                    AutoRepeat.addToGroup(talker)
-                                    inScope = true
-                                    if (!enabled) {
-                                        enabled = true
-                                        AutoRepeat.applyToggle(true)
-                                    }
+                                if (checked && !enabled) {
+                                    enabled = true
+                                    AutoRepeat.applyToggle(true)
                                 }
                             },
                         )
