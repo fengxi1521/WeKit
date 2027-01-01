@@ -42,11 +42,11 @@ object AutoCleanupAfterKick : SwitchFeature(), WeDatabaseListenerApi.IUpdateList
 
     override fun onEnable() {
         if (!scope.coroutineContext[Job]!!.isActive) scope = newScope()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("chatroom"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         scope.cancel()
     }
 

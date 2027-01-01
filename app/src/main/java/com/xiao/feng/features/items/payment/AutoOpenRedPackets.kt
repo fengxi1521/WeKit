@@ -151,8 +151,8 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
         }
         if (scope.coroutineContext[Job]?.isActive != true) scope = newScope()
         // 重复开启时先摘掉旧监听, 避免同一条消息被分发多次。
-        WeDatabaseListenerApi.removeListener(this)
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message", "rcontact"))
 
         // 微信被从最近任务划掉后进入「通知模式」: :push 用 LightPush 直接弹通知, 消息不写库、
         // 也不拉起主进程, 后台红包因此完全检测不到 (用户感知为「后台收不到消息」)。
@@ -685,7 +685,7 @@ object AutoOpenRedPackets : ClickableFeature(), WeDatabaseListenerApi.IInsertLis
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         scope.cancel()
         currentRedPacketMap.clear()
         dispatchedSendIds.clear()

@@ -364,9 +364,7 @@ private fun StickerPanelContent(
     var onlineSortMode by remember { mutableIntStateOf(PanelSettings.onlineStickerSortMode.coerceIn(0, 2)) }
     var localPackSortMode by remember { mutableStateOf(PanelSettings.stickerPackSortMode) }
     var localItemSortMode by remember { mutableStateOf(PanelSettings.stickerItemSortMode) }
-    var reorderTarget by remember { mutableStateOf<StickerReorderTarget?>(null) }
-    var reorderPackId by remember { mutableStateOf<String?>(null) }
-    var reorderKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    val reorderDraft = remember { ReorderDraftState<StickerReorderTarget>() }
     var localRequest by remember { mutableIntStateOf(0) }
     val localPackGridState = rememberLazyGridState()
     val localPackListState = rememberLazyListState()
@@ -845,9 +843,7 @@ private fun StickerPanelContent(
         StickerDestination.SETTINGS -> stringResource(R.string.panel_settings)
     }
     fun cancelReorder() {
-        reorderTarget = null
-        reorderPackId = null
-        reorderKeys = emptyList()
+        reorderDraft.cancel()
     }
 
     fun changeLocalSortMode(target: StickerReorderTarget, mode: LocalSortMode) {
@@ -876,26 +872,20 @@ private fun StickerPanelContent(
     fun startReorder(target: StickerReorderTarget) {
         when (target) {
             StickerReorderTarget.PACKS -> {
-                if (editablePacks.isEmpty()) return
-                reorderPackId = null
-                reorderKeys = editablePacks.map(StickerPack::id)
+                reorderDraft.begin(target, editablePacks.map(StickerPack::id))
             }
 
             StickerReorderTarget.ITEMS -> {
                 val pack = localActionPack ?: return
-                val paths = pack.items.mapNotNull(StickerItem::localPath)
-                if (paths.isEmpty()) return
-                reorderPackId = pack.id
-                reorderKeys = paths
+                reorderDraft.begin(target, pack.items.mapNotNull(StickerItem::localPath), pack.id)
             }
         }
-        reorderTarget = target
     }
 
     fun saveReorder() {
-        val target = reorderTarget ?: return
-        val requested = reorderKeys
-        val packId = reorderPackId
+        val target = reorderDraft.target ?: return
+        val requested = reorderDraft.keys
+        val packId = reorderDraft.packId
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (target) {
@@ -915,7 +905,7 @@ private fun StickerPanelContent(
         }
     }
 
-    val panelActions = if (reorderTarget != null) {
+    val panelActions = if (reorderDraft.isReordering) {
         panelReorderActions(::cancelReorder, ::saveReorder)
     } else if (multiSelectMode && multiSelectItems.isNotEmpty()) {
         panelMultiSelectActions(
@@ -1051,7 +1041,7 @@ private fun StickerPanelContent(
         else -> emptyList()
     }
     val actionSearch = when {
-        reorderTarget != null || multiSelectMode -> null
+        reorderDraft.isReordering || multiSelectMode -> null
 
         destination == StickerDestination.PACKS -> PanelActionSearch(
             expanded = localPackFilterExpanded,
@@ -1088,7 +1078,7 @@ private fun StickerPanelContent(
             actionSearch = actionSearch,
             wrapActions = wrapActions,
             onSelect = {
-                if (reorderTarget != null) return@PanelShell
+                if (reorderDraft.isReordering) return@PanelShell
                 multiSelectMode = false
                 selectedStickerKeys = emptySet()
                 destination = it
@@ -1096,7 +1086,7 @@ private fun StickerPanelContent(
             onDismiss = onDismiss,
             onBack = {
                 when {
-                    reorderTarget != null -> cancelReorder()
+                    reorderDraft.isReordering -> cancelReorder()
 
                     multiSelectMode -> {
                         multiSelectMode = false
@@ -1130,17 +1120,17 @@ private fun StickerPanelContent(
                 }
             }) else null,
         ) {
-            when (reorderTarget) {
+            when (reorderDraft.target) {
                 StickerReorderTarget.PACKS -> StickerPackReorderContent(
-                    packs = reorderKeys.mapNotNull { key -> editablePacks.firstOrNull { it.id == key } },
-                    onMove = { from, to -> reorderKeys = reorderKeys.moveItem(from, to) },
+                    packs = reorderDraft.keys.mapNotNull { key -> editablePacks.firstOrNull { it.id == key } },
+                    onMove = { from, to -> reorderDraft.move(from, to) },
                 )
 
                 StickerReorderTarget.ITEMS -> StickerItemReorderContent(
-                    stickers = reorderKeys.mapNotNull { key ->
+                    stickers = reorderDraft.keys.mapNotNull { key ->
                         localActionPack?.items?.firstOrNull { it.localPath == key }
                     },
-                    onMove = { from, to -> reorderKeys = reorderKeys.moveItem(from, to) },
+                    onMove = { from, to -> reorderDraft.move(from, to) },
                 )
 
                 null -> when (destination) {

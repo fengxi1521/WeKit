@@ -115,6 +115,7 @@ import com.xiao.feng.features.api.core.WeMessageApi.ConversationUnreadState
 import com.xiao.feng.features.api.ui.WeConversationListViewApi
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.features.items.beautify.BeautifyConversationList
 import com.xiao.feng.features.items.beautify.home_screen_panel.HomeSidePanel
 import com.xiao.feng.features.items.contacts.HideContacts
 import com.xiao.feng.i18n.LocalXiaoFengLocalizedContext
@@ -204,8 +205,14 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     val usesFloatingTabs: Boolean
         get() = tabStyleState.value == TAB_STYLE_FLOATING
 
-    /** Called once at startup, before any feature UI can change the old beauty preference. */
-    fun migrateTabStyle(legacyFloatingTabs: Boolean) {
+    override fun migrateLegacyPreferences() {
+        // Migrate even when grouping is disabled or its legacy style needs reading. Reading
+        // legacy style later could mistake a new beauty toggle for the user's pre-upgrade choice.
+        // Also runs before any feature UI can change the old beauty preference.
+        migrateTabStyle(BeautifyConversationList.isLayoutBeautificationEnabled)
+    }
+
+    private fun migrateTabStyle(legacyFloatingTabs: Boolean) {
         if (KvStore.containsKey(TAB_STYLE_KEY)) return
         // Persist the full-width result too: future beauty toggles must never repeat migration.
         updateTabStyle(if (legacyFloatingTabs) TAB_STYLE_FLOATING else TAB_STYLE_FULL_WIDTH)
@@ -353,7 +360,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
 
     override fun onEnable() {
         loadGroups()
-        WeDatabaseListenerApi.addListener(contactUnreadListener)
+        WeDatabaseListenerApi.addUpdateListener(contactUnreadListener, setOf("rcontact"))
         WeConversationApi.methodNotifyConversationChanged.hookAfter {
             // This method belongs to the shared storage base; ignore other storage instances.
             if (WeConversationApi.classConversationStorage.clazz.isInstance(thisObject)) {
@@ -517,7 +524,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         synchronized(pagingFilters) { pagingFilters.clear() }
         tabHosts.forEach { it.setPinned(false) }
         tabHosts.clear()
-        WeDatabaseListenerApi.removeListener(contactUnreadListener)
+        WeDatabaseListenerApi.removeUpdateListener(contactUnreadListener)
         WeConversationListViewApi.removePositionProvider(adapterPositionProvider)
         bindingAdapter.remove()
         synchronized(recyclerLists) { recyclerLists.clear() }

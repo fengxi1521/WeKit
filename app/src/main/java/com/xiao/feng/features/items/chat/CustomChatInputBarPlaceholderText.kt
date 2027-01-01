@@ -62,7 +62,7 @@ object CustomChatInputBarPlaceholderText : ClickableFeature(), IResolveDex, WeDa
     private val methodChatFooterCanSend by dexMethod()
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
 
         val curDay = LocalDate.now().dayOfMonth
         if (lastDayOfMonth != curDay) {
@@ -94,7 +94,7 @@ object CustomChatInputBarPlaceholderText : ClickableFeature(), IResolveDex, WeDa
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
     }
 
     @Suppress("DEPRECATION")

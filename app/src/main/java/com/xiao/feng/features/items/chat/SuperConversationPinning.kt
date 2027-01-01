@@ -17,7 +17,6 @@ import dev.ujhhgtg.reflekt.reflekt
 import com.xiao.feng.featurepoints.abc.IResolveDex
 import com.xiao.feng.featurepoints.dsl.dexClass
 import com.xiao.feng.features.api.core.WeConversationApi
-import com.xiao.feng.features.api.core.WeDatabaseListenerApi
 import com.xiao.feng.features.api.ui.WeConversationContextMenuApi
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.features.core.SwitchFeature
@@ -33,7 +32,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object SuperConversationPinning : SwitchFeature(),
     WeConversationContextMenuApi.IMenuItemsProvider,
-//    WeDatabaseListenerApi.IQueryListener,
     IResolveDex {
 
     override val technicalId = "超级对话置顶"
@@ -53,42 +51,15 @@ object SuperConversationPinning : SwitchFeature(),
 
     private val mvvmOrderingApplied = AtomicBoolean()
 
-//    private val conversationOrder = Regex(
-//        """order\s+by\s+(?:rconversation\.)?flag\s+desc(?:\s*,\s*(?:rconversation\.)?conversationTime\s+desc)?""",
-//        RegexOption.IGNORE_CASE
-//    )
-//    private val homeParentRefFilter = Regex(
-//        """parentRef\s+is\s+null""",
-//        RegexOption.IGNORE_CASE
-//    )
-//    private val methodSqliteWrapperRawQuery by dexMethod(allowFailure = true) {
-//        matcher {
-//            modifiers = JavaModifier.PUBLIC
-//            usingEqStrings("sql is null ", "DB IS CLOSED ! {%s}")
-//            paramTypes("java.lang.String", "java.lang.String[]", "int")
-//            returnType("android.database.Cursor")
-//        }
-//    }
-//    private val methodSqliteWrapperQuery by dexMethod(allowFailure = true) {
-//        matcher {
-//            usingStrings("MicroMsg.SQLiteWrapper", "Query failed.")
-//            paramTypes("java.lang.String", "java.lang.String[]")
-//            returnType("android.database.Cursor")
-//        }
-//    }
-
     override fun onEnable() {
         priorities = loadPriorities()
         WeConversationContextMenuApi.addProvider(this)
-        WeDatabaseListenerApi.addListener(this)
-//        hookSqliteWrapperQueries()
         hookMvvmConversationComparator()
         WeConversationApi.reloadConversations()
     }
 
     override fun onDisable() {
         WeConversationContextMenuApi.removeProvider(this)
-        WeDatabaseListenerApi.removeListener(this)
         WeConversationApi.reloadConversations()
     }
 
@@ -101,19 +72,6 @@ object SuperConversationPinning : SwitchFeature(),
             onClick = { context -> showPriorityDialog(context.activity, context.talker) }
         )
     )
-
-//    override fun onQuery(sql: String): String? {
-//        val currentPriorities = priorities
-//        if (currentPriorities.isEmpty()) return null
-//        if (!sql.contains("from rconversation", ignoreCase = true)) return null
-//        if (!homeParentRefFilter.containsMatchIn(sql)) return null
-//
-//        val match = conversationOrder.find(sql) ?: return null
-//        val priorityOrder = buildPriorityOrder(currentPriorities)
-//        val rewritten = sql.replaceRange(match.range, priorityOrder)
-//        WeLogger.i(TAG, "rewrote homepage ordering for ${currentPriorities.size} prioritized conversations: $rewritten")
-//        return rewritten
-//    }
 
     /** 归拢容器等其它入口复用同一套优先级设置, 保证两边读写的是同一份数据。 */
     fun promptPriority(context: Context, talker: String) {
@@ -169,28 +127,6 @@ object SuperConversationPinning : SwitchFeature(),
         WeLogger.i(TAG, "saved priority $priority for $talker")
         WeConversationApi.reloadConversations()
     }
-
-//    private fun hookSqliteWrapperQueries() {
-//        if (methodSqliteWrapperRawQuery.isPlaceholder) {
-//            WeLogger.w(TAG, "legacy conversation SQLite wrapper query method was not resolved")
-//        } else {
-//            methodSqliteWrapperRawQuery.method.hookBefore {
-//                val sql = args.firstOrNull() as? String ?: return@hookBefore
-//                onQuery(sql)?.let { args[0] = it }
-//            }
-//            WeLogger.i(TAG, "hooked legacy conversation SQLite wrapper query")
-//        }
-//
-//        if (methodSqliteWrapperQuery.isPlaceholder) {
-//            WeLogger.w(TAG, "standard conversation SQLite wrapper query method was not resolved")
-//        } else {
-//            methodSqliteWrapperQuery.method.hookBefore {
-//                val sql = args.firstOrNull() as? String ?: return@hookBefore
-//                onQuery(sql)?.let { args[0] = it }
-//            }
-//            WeLogger.i(TAG, "hooked standard conversation SQLite wrapper query")
-//        }
-//    }
 
     private val classConversation by dexClass()
 
@@ -263,17 +199,4 @@ object SuperConversationPinning : SwitchFeature(),
         DefaultJson.decodeFromString<Map<String, Int>>(storedPriorities)
             .filter { (talker, priority) -> talker.isNotBlank() && priority in 1..10 }
     }.getOrDefault(emptyMap())
-
-//    private fun buildPriorityOrder(priorities: Map<String, Int>): String {
-//        val cases = priorities.entries
-//            .sortedByDescending { it.value }
-//            .joinToString(separator = " ") { (talker, priority) ->
-//                "WHEN '${talker.replace("'", "''")}' THEN $priority"
-//            }
-//        return """
-//            ORDER BY (rconversation.flag & $PLACED_TOP_BIT) DESC,
-//            CASE rconversation.username $cases ELSE 0 END DESC,
-//            rconversation.flag DESC, rconversation.conversationTime DESC
-//        """.trimIndent().replace('\n', ' ')
-//    }
 }

@@ -38,8 +38,13 @@ import com.xiao.feng.utils.WeLogger
 import com.xiao.feng.utils.serialization.DefaultJson
 import dev.ujhhgtg.reflekt.reflekt
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 /**
  * Posts a configured comment on newly published Moments.
@@ -58,20 +63,32 @@ object AutoCommentMoments : AutoMomentsBase() {
     override val TAG = "AutoCommentMoments"
 
     private const val RETRY_INTERVAL_MS = 30_000L
-    // 去重池要能装下保留期内所有处理过的帖子: 池子满了会随机淘汰旧记录, 被淘汰的帖子下一轮
-    // 又会被当成新帖再评论一次 (就是"同一帖被评论十几遍"的来源)。
+    private const val MAX_RETRY_AGE_MS = 30L * 60_000L
+    // 去重池要能装下保留期内所有处理过的帖子: 超出上限时优先淘汰最旧的记录，并保留评论表
+    // hasOwnComment 兜底，避免“同一帖被评论十几遍”。
     private const val MAX_HANDLED_IDS = 5_000
     private const val MAX_AI_COMMENT_META = 200
     private const val MAX_AI_TEXTS_PER_POST = 20
     private const val CACHE_CLEANUP_INTERVAL_MS = 60L * 60_000L
+    private const val PERSIST_DEBOUNCE_MS = 2_000L
+    private const val PERSIST_FLUSH_TIMEOUT_MS = 5_000L
 
     private var commentText by prefOption("moments_auto_comment_text", "")
     private var intervalSeconds by prefOption("moments_auto_comment_interval_seconds", 3)
     private var commentWhenBrowsing by prefOption("moments_auto_comment_when_browsing", false)
     private var whitelistRaw by prefOption("moments_auto_comment_whitelist", "")
     private var blacklistRaw by prefOption("moments_auto_comment_blacklist", "")
+
+    // 以下 6 个旧 key 只在首次升级迁移时读取（clearAiCaches 时清空），日常运行只写 savedCommentState。
     private var savedHandledIds by prefOption("moments_auto_comment_handled", emptySet<String>())
     private var savedHandledAt by prefOption("moments_auto_comment_handled_at", "")
+    private var savedAiCommentTexts by prefOption("moments_auto_comment_ai_texts", "")
+    private var savedAiCommentHistory by prefOption("moments_auto_comment_ai_history", "")
+    private var savedAiCommentIds by prefOption("moments_auto_comment_ai_comment_ids", "")
+    private var savedAiHistoryAt by prefOption("moments_auto_comment_ai_history_at", "")
+
+    /** 去重与 AI 评论记录合并后的单行快照 key。 */
+    private var savedCommentState by prefOption("moments_auto_comment_records_v1", "")
 
     /** 去重缓存被清理到的时间点 (秒)；更早的帖子永不自动评论，避免调大保留天数后重复评论。 */
     private var prunedBeforeSeconds by prefOption("moments_auto_comment_pruned_before", 0L)
@@ -83,42 +100,53 @@ object AutoCommentMoments : AutoMomentsBase() {
     private var aiPersona by prefOption("moments_auto_comment_ai_persona", AutoCommentAi.DEFAULT_PERSONA)
     private var aiMaxImages by prefOption("moments_auto_comment_ai_max_images", 3)
 
-    private var savedAiCommentTexts by prefOption("moments_auto_comment_ai_texts", "")
-    private var savedAiCommentHistory by prefOption("moments_auto_comment_ai_history", "")
-    private var savedAiCommentIds by prefOption("moments_auto_comment_ai_comment_ids", "")
-    private var savedAiHistoryAt by prefOption("moments_auto_comment_ai_history_at", "")
+    @Serializable
+    data class AiCommentRecord(
+        val texts: List<String> = emptyList(),
+        val commentIds: List<Long> = emptyList(),
+        val updatedAtMs: Long = 0L,
+    )
 
-    private val handledSnsIds = ConcurrentHashMap.newKeySet<String>()
-    private val handledAt = ConcurrentHashMap<String, Long>()
+    @Serializable
+    private data class PersistedCommentState(
+        val records: Map<String, AiCommentRecord> = emptyMap(),
+        val handledAt: Map<String, Long> = emptyMap(),
+    )
+
+    /** 保护 [aiRecords]、[handledAt] 与 [stateDirty]；持锁期间只做纯内存读写，绝不访问数据库。 */
+    private val aiStateLock = Any()
+
+    /**
+     * canonical post key -> 这条朋友圈上我们发过的评论文本/svrId 及最近更新时间。
+     * 用整条 [AiCommentRecord] 替换旧值来做读改写，并由 [aiStateLock] 保护，裁剪时整条移除不留孤儿键。
+     */
+    private val aiRecords = LinkedHashMap<String, AiCommentRecord>()
+
+    /** canonical post key -> 标记已处理的时间；key 在 map 中即代表已处理，[aiStateLock] 保护。 */
+    private val handledAt = LinkedHashMap<String, Long>()
+
+    private var stateDirty = false
+
     private val lastAttemptAt = ConcurrentHashMap<String, Long>()
-    private val actionLock = Any()
+
+    /** 正在生成/发送中的 canonical post key 集合，跨入口并发只放行一个执行者。 */
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+
+    private val rateLimiter = MomentActionRateLimiter()
 
     /** owner wxId -> 是否好友, 避免同一作者的多条朋友圈反复查库。 */
     private val friendCache = ConcurrentHashMap<String, Boolean>()
 
-    /** snsTableId -> 最近一次记录 AI 评论的时间, 用于按保留期清理 AI 回复状态。 */
-    private val aiHistoryAt = ConcurrentHashMap<String, Long>()
+    /** 单线程执行器串行化所有快照写入，保证先旧后新落盘，不会被迟到的旧写覆盖。 */
+    private val persistExecutor: ScheduledExecutorService by lazy {
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "AutoCommentMomentsPersist").apply { isDaemon = true }
+        }
+    }
 
-    /** snsTableId -> the exact text of the latest comment we posted, used to recognise our rows. */
-    private val aiCommentTexts = ConcurrentHashMap<String, String>()
-
-    /**
-     * snsTableId -> every text the AI has written on that post. Matching a stored comment row
-     * against this set is how a parent comment is proven to be ours, so the check still works when
-     * the server id was never observed while the host wrote the row.
-     */
-    private val aiCommentHistory = ConcurrentHashMap<String, MutableSet<String>>()
-
-    /**
-     * snsTableId -> svrIds of the comments the AI wrote on that post, so the post's own rows can be
-     * recognised when the host wrote them without a usable talker/isSend combination.
-     */
-    private val aiCommentIds = ConcurrentHashMap<String, MutableSet<Long>>()
-
-    private val aiReplyLock = Any()
-
-    @Volatile
-    private var lastActionSentAt = 0L
+    private val persistLock = Any()
+    private var pendingPersist: Future<*>? = null
+    private var persistGeneration = 0L
 
     @Volatile
     private var lastCacheCleanupAt = 0L
@@ -126,15 +154,8 @@ object AutoCommentMoments : AutoMomentsBase() {
     override fun onEnable() {
         startAutomation()
         val now = System.currentTimeMillis()
-        handledSnsIds.clear()
-        handledAt.clear()
-        handledSnsIds.addAll(savedHandledIds)
-        val restoredTimes = runCatching {
-            DefaultJson.decodeFromString<Map<String, Long>>(savedHandledAt)
-        }.getOrNull().orEmpty()
-        handledSnsIds.forEach { handledAt[it] = restoredTimes[it] ?: now }
+        loadPersistedState(now)
         lastAttemptAt.clear()
-        loadAiReplyState()
         lastCacheCleanupAt = now
         cleanupExpiredCaches(now)
         WeMomentsApi.methodReplaceUserBySnsId.hookAfter {
@@ -147,6 +168,7 @@ object AutoCommentMoments : AutoMomentsBase() {
     }
 
     override fun onDisable() {
+        flushPendingState()
         stopAutomation()
     }
 
@@ -165,41 +187,26 @@ object AutoCommentMoments : AutoMomentsBase() {
      */
     private fun cleanupExpiredCaches(now: Long = System.currentTimeMillis()) {
         val cutoff = MomentsCacheRetention.cutoffMillis(now)
-        var handledChanged = false
-        val handledIterator = handledAt.entries.iterator()
-        while (handledIterator.hasNext()) {
-            val entry = handledIterator.next()
-            if (entry.value < cutoff) {
-                handledSnsIds.remove(entry.key)
-                handledIterator.remove()
-                handledChanged = true
+        var changed = false
+        synchronized(aiStateLock) {
+            val handledIterator = handledAt.entries.iterator()
+            while (handledIterator.hasNext()) {
+                if (handledIterator.next().value < cutoff) {
+                    handledIterator.remove()
+                    changed = true
+                }
             }
-        }
-        if (handledChanged) {
-            savedHandledIds = handledSnsIds.toSet()
-            savedHandledAt = DefaultJson.encodeToString(handledAt.toMap())
+            val aiIterator = aiRecords.entries.iterator()
+            while (aiIterator.hasNext()) {
+                if (aiIterator.next().value.updatedAtMs < cutoff) {
+                    aiIterator.remove()
+                    changed = true
+                }
+            }
+            if (changed) stateDirty = true
         }
         MomentsCacheRetention.prune(lastAttemptAt, { it }, now)
-
-        synchronized(aiReplyLock) {
-            var aiChanged = false
-            val historyIterator = aiHistoryAt.entries.iterator()
-            while (historyIterator.hasNext()) {
-                val entry = historyIterator.next()
-                if (entry.value >= cutoff) continue
-                val key = entry.key
-                aiCommentTexts.remove(key)
-                aiCommentHistory.remove(key)
-                aiCommentIds.remove(key)
-                historyIterator.remove()
-                aiChanged = true
-            }
-            if (aiChanged) {
-                savedAiCommentIds = DefaultJson.encodeToString(aiCommentIds.mapValues { it.value.toList() })
-                savedAiHistoryAt = DefaultJson.encodeToString(aiHistoryAt.toMap())
-                persistAiCommentState()
-            }
-        }
+        if (changed) schedulePersist()
 
         // 只前进不后退: 即使之后把保留天数调大，已经清理过缓存的旧帖子也不会被重新处理。
         val cutoffSeconds = now / 1000L - MomentsCacheRetention.retentionSeconds()
@@ -502,83 +509,87 @@ object AutoCommentMoments : AutoMomentsBase() {
         if (MomentsCacheRetention.isExpired(createTimeSeconds)) return
         if (createTimeSeconds < prunedBeforeSeconds) return
         if (WeMomentsApi.isDeleted(snsInfo) || WeMomentsApi.isAd(snsInfo)) return
+        if (isIntercepted(snsInfo)) return
 
         val snsTableId = WeMomentsApi.getSnsTableId(snsInfo) ?: return
         val snsId = WeMomentsApi.getSnsIdLong(snsInfo)
-        // 数字 snsId 是同一条朋友圈在各入口下唯一稳定的标识; table id 在不同入口可能不一致。
-        val handledKey = snsId?.toString() ?: snsTableId
-        // 作者 + 发布时间是另一种稳定标识, 即使两种 id 都拿不到同一形态也能命中同一条帖子。
-        val postKey = "$owner:$createTimeSeconds"
-        if (isIntercepted(snsInfo)) return
-        if (handledKey in handledSnsIds || postKey in handledSnsIds || snsTableId in handledSnsIds) return
-        if (!canAttempt(postKey)) return
-        // 本地评论表是最权威的去重依据: 即使内存标记丢失(重启、清缓存、超过 500 条被淘汰),
-        // 只要这条朋友圈下已经有自己发出的评论, 就绝不能再评论一次。
-        if (snsId != null && hasOwnComment(snsId)) {
-            rememberHandled(handledKey, postKey)
-            return
-        }
-
-        val template = commentText.trim()
-        val result = sendWithDelay(intervalSeconds * 1000L) {
-            if (!isAutomationCurrent(scope)) {
-                return@sendWithDelay WeMomentsApi.ActionResult(
-                    success = true, sent = false, message = "automation stopped",
-                )
-            }
-            if (handledKey in handledSnsIds || postKey in handledSnsIds || snsTableId in handledSnsIds) {
-                return@sendWithDelay WeMomentsApi.ActionResult(
-                    success = true, sent = false, message = "already handled",
-                )
-            }
-            // 排队等延迟的这段时间里可能已经发过一条 (多入口并发), 发送前再核对一次评论表。
+        // 数字 snsId 在同一条朋友圈的各入口下稳定一致；拿不到数字 id 时才退回 table id。
+        val postKey = canonicalKey(snsId, snsTableId)
+        if (!inFlight.add(postKey)) return
+        try {
+            if (isHandled(postKey)) return
+            if (!canAttempt(postKey)) return
+            // 本地评论表是最权威的去重依据: 即使内存标记丢失(重启、清缓存、超过上限被淘汰),
+            // 只要这条朋友圈下已经有自己发出的评论, 就绝不能再评论一次。
             if (snsId != null && hasOwnComment(snsId)) {
-                rememberHandled(handledKey, postKey)
-                return@sendWithDelay WeMomentsApi.ActionResult(
-                    success = true, sent = false, message = "already commented",
-                )
+                rememberHandled(postKey)
+                return
             }
-            if (WeMomentsApi.isDeleted(snsInfo)) {
-                return@sendWithDelay WeMomentsApi.ActionResult(
-                    success = true, sent = false, message = "deleted/recalled",
-                )
-            }
+
+            val template = commentText.trim()
+            // AI 生成要拉取 CDN 图片并等待远端模型流式响应（可能数十秒），必须在限速锁之外完成，
+            // 否则一个慢请求会卡住所有其它朋友圈评论的节奏与发送。
             val generated = if (aiEnabled) {
-                AutoCommentAi.generate(snsInfo = snsInfo, config = aiConfig())
+                runCatching { AutoCommentAi.generate(snsInfo = snsInfo, config = aiConfig()) }
+                    .onFailure { WeLogger.w(TAG, "AI comment generation failed for $postKey", it) }
+                    .getOrNull()
             } else {
                 null
             }
             // Generation waits on the CDN and the model, so the feature may have been switched off.
-            if (!isAutomationCurrent(scope)) {
-                return@sendWithDelay WeMomentsApi.ActionResult(
-                    success = true, sent = false, message = "automation stopped",
-                )
-            }
-            // AI 生成失败(例如视频无法识别)时退回固定文案, 保证这类朋友圈也能被评论;
-            // rememberHandled 会在发送前记账, 所以不会因生成失败而反复刷同一句固定评论。
+            if (!isAutomationCurrent(scope)) return
+            // AI 生成失败(例如视频无法识别)时退回固定文案, 保证这类朋友圈也能被评论。
             val text = generated?.takeIf { it.isNotBlank() } ?: template
             if (text.isBlank()) {
-                // AI 没生成内容且没配置固定文案, 没有内容可发, 记为已处理避免反复重试。
-                rememberHandled(handledKey, postKey)
-                return@sendWithDelay WeMomentsApi.ActionResult(
-                    success = true, sent = false, message = "no comment text available",
-                )
+                // AI 暂时没生成内容且没配置固定文案: 不记永久已处理，仅刷新冷却时间以便稍后重试。
+                handleFailedAttempt(postKey, createTimeSeconds, "no comment text available")
+                return
             }
-            // 先记账再发送: 宿主即使在发送后抛出异常(评论其实已经发出), 也不会在下一轮扫描
-            // 再发一条同样的评论。
-            rememberHandled(handledKey, postKey)
-            val snsKey = snsId?.toString()
-            if (snsKey != null) rememberAiComment(snsKey, text)
-            val action = WeMomentsApi.comment(snsInfo, text)
-            if (!action.sent && snsKey != null) forgetAiComment(snsKey, text)
-            action
-        }
 
-        if (result.success) {
-            WeLogger.i(TAG, "auto-comment $source sent=${result.sent}, owner=$owner, sns=$snsTableId")
-        } else {
-            val message = "auto-comment $source failed, owner=$owner, sns=$snsTableId, message=${result.message}"
-            result.error?.let { WeLogger.w(TAG, message, it) } ?: WeLogger.w(TAG, message)
+            var didCallComment = false
+            val result = rateLimiter.run(intervalSeconds * 1000L) {
+                if (!isAutomationCurrent(scope)) {
+                    return@run WeMomentsApi.ActionResult(
+                        success = true, sent = false, message = "automation stopped",
+                    )
+                }
+                if (isHandled(postKey)) {
+                    return@run WeMomentsApi.ActionResult(
+                        success = true, sent = false, message = "already handled",
+                    )
+                }
+                // 排队等延迟的这段时间里可能已经发过一条 (多入口并发), 发送前再核对一次评论表。
+                if (snsId != null && hasOwnComment(snsId)) {
+                    rememberHandled(postKey)
+                    return@run WeMomentsApi.ActionResult(
+                        success = true, sent = false, message = "already commented",
+                    )
+                }
+                if (WeMomentsApi.isDeleted(snsInfo)) {
+                    return@run WeMomentsApi.ActionResult(
+                        success = true, sent = false, message = "deleted/recalled",
+                    )
+                }
+                // 先记账再发送: 宿主即使在发送后抛出异常(评论其实已经发出), 也不会在下一轮扫描
+                // 再发一条同样的评论。明确未进入宿主发送的失败会回滚这笔账并按冷却重试。
+                rememberHandled(postKey)
+                rememberAiComment(postKey, text)
+                didCallComment = true
+                WeMomentsApi.comment(snsInfo, text)
+            }
+            // 失败回滚与评论表核对放在限速锁外做 (inFlight 仍由本线程持有, 同帖无并发)。
+            if (!result.sent && didCallComment) {
+                handleUnsentComment(postKey, snsId, createTimeSeconds, text, result)
+            }
+
+            if (result.success) {
+                WeLogger.i(TAG, "auto-comment $source sent=${result.sent}, owner=$owner, sns=$snsTableId")
+            } else {
+                val message = "auto-comment $source failed, owner=$owner, sns=$snsTableId, message=${result.message}"
+                result.error?.let { WeLogger.w(TAG, message, it) } ?: WeLogger.w(TAG, message)
+            }
+        } finally {
+            inFlight.remove(postKey)
         }
     }
 
@@ -605,30 +616,48 @@ object AutoCommentMoments : AutoMomentsBase() {
             .filter { it.isNotEmpty() }
             .toSet()
 
-    private fun rememberHandled(vararg snsIds: String) {
-        val now = System.currentTimeMillis()
-        var touched = false
-        snsIds.forEach {
-            if (it.isBlank()) return@forEach
-            handledSnsIds.add(it)
-            handledAt[it] = now
-            touched = true
+    private fun canonicalKey(snsId: Long?, snsTableId: String): String =
+        if (snsId != null) "id:$snsId" else "tbl:$snsTableId"
+
+    /** 与 [WeMomentsApi.getSnsIdLong] 的 tableId 兜底解析保持一致，用于把外部传入的旧形态 id 归一到 canonical key。 */
+    private fun parseNumericSnsId(raw: String): Long? =
+        raw.trim().let { it.toLongOrNull() ?: it.substringAfterLast('_').toLongOrNull() }?.takeIf { it != 0L }
+
+    private fun isHandled(postKey: String): Boolean = synchronized(aiStateLock) {
+        handledAt.containsKey(postKey)
+    }
+
+    private fun rememberHandled(postKey: String) {
+        if (postKey.isBlank()) return
+        synchronized(aiStateLock) {
+            handledAt[postKey] = System.currentTimeMillis()
+            trimHandledLocked()
+            stateDirty = true
         }
-        if (!touched) return
-        if (handledSnsIds.size > MAX_HANDLED_IDS) {
-            val iterator = handledSnsIds.iterator()
-            while (handledSnsIds.size > MAX_HANDLED_IDS && iterator.hasNext()) {
-                handledAt.remove(iterator.next())
-                iterator.remove()
+        schedulePersist()
+    }
+
+    private fun forgetHandled(postKey: String) {
+        val removed = synchronized(aiStateLock) {
+            if (handledAt.remove(postKey) != null) {
+                stateDirty = true
+                true
+            } else {
+                false
             }
         }
-        // 与已持久化的记录取并集: 进程刚启动时 KvStore 可能还没就绪 (读出来是空集), 直接覆盖
-        // 会把历史记录清空, 于是重启后把所有旧帖再评论一遍。
-        savedHandledIds = savedHandledIds + handledSnsIds
-        savedHandledAt = DefaultJson.encodeToString(
-            runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedHandledAt) }
-                .getOrDefault(emptyMap()) + handledAt.toMap()
-        )
+        if (removed) schedulePersist()
+    }
+
+    /** Caller must hold [aiStateLock]. */
+    private fun trimHandledLocked() {
+        val overflow = handledAt.size - MAX_HANDLED_IDS
+        if (overflow <= 0) return
+        handledAt.entries
+            .sortedBy { it.value }
+            .take(overflow)
+            .map { it.key }
+            .forEach { handledAt.remove(it) }
     }
 
     /**
@@ -641,13 +670,14 @@ object AutoCommentMoments : AutoMomentsBase() {
      * 评论, 就视为已经评论过, 绝不再发。
      */
     private fun hasOwnComment(snsId: Long): Boolean {
+        val postKey = canonicalKey(snsId, "")
         val snsKey = snsId.toString()
         if (WeMomentsApi.rawQuerySnsInfo(
                 "SELECT 1 FROM SnsComment WHERE snsID = ? AND (isSend = 1 OR talker = ?) LIMIT 1",
                 arrayOf(snsKey, WeApi.selfWxId),
             ).use { it.moveToFirst() }
         ) return true
-        if (!hasAiCommentHistory(snsKey)) return false
+        if (!hasAiCommentHistory(postKey)) return false
         return WeMomentsApi.rawQuerySnsInfo(
             "SELECT curActionBuf FROM SnsComment WHERE snsID = ?",
             arrayOf(snsKey),
@@ -658,7 +688,7 @@ object AutoCommentMoments : AutoMomentsBase() {
                 val buf = cursor.getBlob(bufIndex) ?: continue
                 val content = runCatching { SnsCommentActionProto.decode(buf).content.orEmpty() }
                     .getOrDefault("")
-                if (content.isNotEmpty() && isOurAiText(snsKey, content)) return@use true
+                if (content.isNotEmpty() && isOurAiText(postKey, content)) return@use true
             }
             false
         }
@@ -676,10 +706,12 @@ object AutoCommentMoments : AutoMomentsBase() {
     fun fixedCommentText(): String = commentText
 
     /** 记录别处(一键评论)发出的评论, 让 AI 回复仍能认出并继续回复。 */
-    fun rememberPostedComment(snsKey: String, text: String) = rememberAiComment(snsKey, text)
+    fun rememberPostedComment(snsKey: String, text: String) =
+        rememberAiComment(canonicalKey(parseNumericSnsId(snsKey), snsKey), text)
 
     /** 记录已处理的朋友圈, 避免自动评论对同一条再发一次。 */
-    fun markCommentHandled(snsTableId: String) = rememberHandled(snsTableId)
+    fun markCommentHandled(snsTableId: String) =
+        rememberHandled(canonicalKey(parseNumericSnsId(snsTableId), snsTableId))
 
     /**
      * 清空 AI 评论的持久化缓存及内存镜像。
@@ -688,142 +720,285 @@ object AutoCommentMoments : AutoMomentsBase() {
      * 相当于重新开始。
      */
     fun clearAiCaches() {
-        synchronized(aiReplyLock) {
-            aiCommentTexts.clear()
-            aiCommentHistory.clear()
-            aiCommentIds.clear()
-            aiHistoryAt.clear()
-            savedAiCommentIds = ""
-            savedAiHistoryAt = ""
-            persistAiCommentState()
+        synchronized(aiStateLock) {
+            aiRecords.clear()
+            handledAt.clear()
+            stateDirty = false
         }
-        handledSnsIds.clear()
-        handledAt.clear()
         lastAttemptAt.clear()
+
+        // 先清掉旧格式残留，再在串行执行器里写空快照，确保任何在途的旧写入都先于空快照完成。
         savedHandledIds = emptySet()
         savedHandledAt = ""
+        savedAiCommentTexts = ""
+        savedAiCommentHistory = ""
+        savedAiCommentIds = ""
+        savedAiHistoryAt = ""
+        runCatching {
+            val future = synchronized(persistLock) {
+                pendingPersist?.cancel(false)
+                pendingPersist = null
+                ++persistGeneration
+                persistExecutor.submit(Runnable {
+                    runCatching {
+                        savedCommentState = DefaultJson.encodeToString(PersistedCommentState())
+                    }.onFailure { WeLogger.w(TAG, "failed to persist cleared comment caches", it) }
+                })
+            }
+            future.get(PERSIST_FLUSH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }.onFailure { WeLogger.w(TAG, "failed to flush cleared comment caches", it) }
         WeLogger.i(TAG, "cleared AI comment caches")
     }
 
     /** Remembers the comment we posted so its own DB row can be recognised later. */
-    private fun rememberAiComment(snsTableId: String, text: String) {
+    private fun rememberAiComment(postKey: String, text: String) {
         val normalized = text.trim()
-        if (normalized.isEmpty()) return
-        synchronized(aiReplyLock) {
-            aiCommentTexts[snsTableId] = normalized
-            val texts = aiCommentHistory.getOrPut(snsTableId) { ConcurrentHashMap.newKeySet() }
+        if (normalized.isEmpty() || postKey.isBlank()) return
+        synchronized(aiStateLock) {
+            val existing = aiRecords[postKey]
+            val texts = LinkedHashSet(existing?.texts.orEmpty())
             texts.add(normalized)
-            while (texts.size > MAX_AI_TEXTS_PER_POST) {
-                val iterator = texts.iterator()
-                if (!iterator.hasNext()) break
-                iterator.next()
-                iterator.remove()
-            }
-            trimAiCommentTexts()
-            aiHistoryAt[snsTableId] = System.currentTimeMillis()
-            persistAiCommentState()
-            savedAiHistoryAt = DefaultJson.encodeToString(aiHistoryAt.toMap())
+            // 移除再插入使 LinkedHashMap 保持最近更新顺序；文本列表只保留最近 MAX_AI_TEXTS_PER_POST 条。
+            aiRecords.remove(postKey)
+            aiRecords[postKey] = AiCommentRecord(
+                texts = texts.toList().takeLast(MAX_AI_TEXTS_PER_POST),
+                commentIds = existing?.commentIds.orEmpty(),
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            trimAiRecordsLocked()
+            stateDirty = true
         }
+        schedulePersist()
     }
 
-    private fun forgetAiComment(snsTableId: String, text: String) {
+    private fun forgetAiComment(postKey: String, text: String) {
         val normalized = text.trim()
-        synchronized(aiReplyLock) {
-            if (aiCommentTexts[snsTableId] == normalized) aiCommentTexts.remove(snsTableId)
-            aiCommentHistory[snsTableId]?.let { texts ->
-                texts.remove(normalized)
-                if (texts.isEmpty()) aiCommentHistory.remove(snsTableId)
+        val changed = synchronized(aiStateLock) {
+            val existing = aiRecords[postKey] ?: return@synchronized false
+            val remaining = existing.texts.filterNot { it.trim() == normalized }
+            if (remaining.size == existing.texts.size) return@synchronized false
+            if (remaining.isEmpty() && existing.commentIds.isEmpty()) {
+                aiRecords.remove(postKey)
+            } else {
+                aiRecords[postKey] = existing.copy(
+                    texts = remaining,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
             }
-            persistAiCommentState()
+            stateDirty = true
+            true
         }
+        if (changed) schedulePersist()
     }
 
-    /** Caller must hold [aiReplyLock]. */
-    private fun persistAiCommentState() {
-        savedAiCommentTexts = DefaultJson.encodeToString(aiCommentTexts.toMap())
-        savedAiCommentHistory = DefaultJson.encodeToString(aiCommentHistory.mapValues { it.value.toList() })
-    }
-
-    private fun isOurAiText(snsTableId: String, text: String): Boolean {
+    private fun isOurAiText(postKey: String, text: String): Boolean {
         val normalized = text.trim()
         if (normalized.isEmpty()) return false
-        if (aiCommentTexts[snsTableId]?.trim() == normalized) return true
-        return aiCommentHistory[snsTableId]?.any { it.trim() == normalized } == true
-    }
-
-    private fun hasAiCommentHistory(snsTableId: String): Boolean =
-        aiCommentTexts.containsKey(snsTableId) || aiCommentHistory.containsKey(snsTableId)
-
-    private fun loadAiReplyState() {
-        synchronized(aiReplyLock) {
-            aiCommentTexts.clear()
-            aiCommentHistory.clear()
-            aiCommentIds.clear()
-            aiHistoryAt.clear()
-            runCatching { DefaultJson.decodeFromString<Map<String, String>>(savedAiCommentTexts) }
-                .getOrNull()?.let(aiCommentTexts::putAll)
-            runCatching { DefaultJson.decodeFromString<Map<String, List<String>>>(savedAiCommentHistory) }
-                .getOrNull()
-                ?.forEach { (key, texts) ->
-                    aiCommentHistory[key] = ConcurrentHashMap.newKeySet<String>().apply { addAll(texts) }
-                }
-            // Rows recorded before the per-post text history existed still need to match.
-            if (aiCommentHistory.isEmpty()) {
-                aiCommentTexts.forEach { (key, text) ->
-                    aiCommentHistory[key] = ConcurrentHashMap.newKeySet<String>().apply { add(text) }
-                }
-            }
-            runCatching { DefaultJson.decodeFromString<Map<String, List<Long>>>(savedAiCommentIds) }
-                .getOrNull()
-                ?.forEach { (key, ids) -> aiCommentIds[key] = ConcurrentHashMap.newKeySet<Long>().apply { addAll(ids) } }
-                ?: runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedAiCommentIds) }
-                    .getOrNull()
-                    ?.forEach { (key, id) -> aiCommentIds[key] = ConcurrentHashMap.newKeySet<Long>().apply { add(id) } }
-            runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedAiHistoryAt) }
-                .getOrNull()?.let(aiHistoryAt::putAll)
-            // 旧版本没有记录时间戳: 首次升级时以当前时间起算, 不会立即清掉仍可能需要的去重记录。
-            val now = System.currentTimeMillis()
-            aiCommentHistory.keys.forEach { aiHistoryAt.putIfAbsent(it, now) }
-            aiCommentIds.keys.forEach { aiHistoryAt.putIfAbsent(it, now) }
+        return synchronized(aiStateLock) {
+            aiRecords[postKey]?.texts?.any { it.trim() == normalized } == true
         }
     }
 
-    private fun trimAiCommentTexts() {
-        val overflow = aiCommentTexts.size - MAX_AI_COMMENT_META
-        if (overflow > 0) {
-            aiCommentTexts.keys.asSequence().take(overflow).toList().forEach { aiCommentTexts.remove(it) }
-        }
-        val historyOverflow = aiCommentHistory.size - MAX_AI_COMMENT_META
-        if (historyOverflow > 0) {
-            aiCommentHistory.keys.asSequence().take(historyOverflow).toList()
-                .forEach { aiCommentHistory.remove(it) }
-        }
+    private fun hasAiCommentHistory(postKey: String): Boolean = synchronized(aiStateLock) {
+        aiRecords[postKey]?.let { it.texts.isNotEmpty() || it.commentIds.isNotEmpty() } == true
     }
 
-    private fun trimAiCommentIds() {
-        val overflow = aiCommentIds.size - MAX_AI_COMMENT_META
+    /** Caller must hold [aiStateLock]. */
+    private fun trimAiRecordsLocked() {
+        val overflow = aiRecords.size - MAX_AI_COMMENT_META
         if (overflow <= 0) return
-        aiCommentIds.keys.asSequence().take(overflow).toList().forEach { aiCommentIds.remove(it) }
+        aiRecords.entries
+            .sortedBy { it.value.updatedAtMs }
+            .take(overflow)
+            .map { it.key }
+            .forEach { aiRecords.remove(it) }
     }
 
-    private fun canAttempt(snsTableId: String): Boolean = synchronized(lastAttemptAt) {
-        val now = System.currentTimeMillis()
-        val last = lastAttemptAt[snsTableId] ?: 0L
-        if (now - last < RETRY_INTERVAL_MS) return@synchronized false
-        lastAttemptAt[snsTableId] = now
-        true
-    }
-
-    private fun sendWithDelay(
-        delay: Long,
-        block: () -> WeMomentsApi.ActionResult,
-    ): WeMomentsApi.ActionResult = synchronized(actionLock) {
-        if (delay > 0L) {
-            val wait = delay - (System.currentTimeMillis() - lastActionSentAt)
-            if (wait > 0L) Thread.sleep(wait)
+    private fun loadPersistedState(now: Long) {
+        val saved = savedCommentState
+        val restored = if (saved.isNotBlank()) {
+            runCatching { DefaultJson.decodeFromString<PersistedCommentState>(saved) }
+                .onFailure { WeLogger.w(TAG, "failed to decode saved comment state, falling back to legacy", it) }
+                .getOrNull()
+        } else {
+            null
         }
-        val result = block()
-        if (result.sent) lastActionSentAt = System.currentTimeMillis()
-        result
+
+        synchronized(aiStateLock) {
+            aiRecords.clear()
+            handledAt.clear()
+            if (restored != null) {
+                restored.handledAt.forEach { (key, at) ->
+                    if (key.isNotBlank() && at > 0L) handledAt[key] = at
+                }
+                trimHandledLocked()
+                restored.records.forEach { (key, record) ->
+                    if (key.isNotBlank() && (record.texts.isNotEmpty() || record.commentIds.isNotEmpty())) {
+                        aiRecords[key] = record.copy(texts = record.texts.takeLast(MAX_AI_TEXTS_PER_POST))
+                    }
+                }
+                trimAiRecordsLocked()
+                stateDirty = false
+            } else {
+                migrateLegacyStateLocked(now)
+                stateDirty = true
+            }
+        }
+        // 迁移完成后用防抖任务写入新 key；旧 key 先保留到磁盘快照落盘，避免 2s 窗口内崩溃丢失迁移结果。
+        if (restored == null) schedulePersist()
+    }
+
+    /** Caller must hold [aiStateLock]. */
+    private fun migrateLegacyStateLocked(now: Long) {
+        val legacyHandledTimes = LinkedHashMap<String, Long>()
+        savedHandledIds.forEach { raw ->
+            if (raw.isNotBlank()) legacyHandledTimes[raw] = now
+        }
+        runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedHandledAt) }
+            .getOrNull()
+            ?.forEach { (raw, at) ->
+                if (raw.isBlank() || at <= 0L) return@forEach
+                val previous = legacyHandledTimes[raw]
+                if (previous == null || at > previous) legacyHandledTimes[raw] = at
+            }
+        legacyHandledTimes.forEach { (raw, at) ->
+            val key = canonicalKey(parseNumericSnsId(raw), raw)
+            val previous = handledAt[key]
+            if (previous == null || at > previous) handledAt[key] = at
+        }
+        trimHandledLocked()
+
+        val legacyTexts = runCatching { DefaultJson.decodeFromString<Map<String, String>>(savedAiCommentTexts) }
+            .getOrNull().orEmpty()
+        val legacyHistory = runCatching {
+            DefaultJson.decodeFromString<Map<String, List<String>>>(savedAiCommentHistory)
+        }.getOrNull().orEmpty()
+        val legacyIds = runCatching {
+            DefaultJson.decodeFromString<Map<String, List<Long>>>(savedAiCommentIds)
+        }.getOrNull()
+            ?: runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedAiCommentIds) }
+                .getOrNull()?.mapValues { (_, id) -> listOf(id) }
+            ?: emptyMap()
+        val legacyAt = runCatching { DefaultJson.decodeFromString<Map<String, Long>>(savedAiHistoryAt) }
+            .getOrNull().orEmpty()
+
+        val allAiKeys = legacyTexts.keys + legacyHistory.keys + legacyIds.keys
+        val mergedRecords = LinkedHashMap<String, AiCommentRecord>()
+        allAiKeys.forEach { raw ->
+            if (raw.isBlank()) return@forEach
+            val texts = LinkedHashSet<String>()
+            legacyTexts[raw]?.trim()?.takeIf { it.isNotEmpty() }?.let(texts::add)
+            legacyHistory[raw]?.forEach { item ->
+                item.trim().takeIf { it.isNotEmpty() }?.let(texts::add)
+            }
+            val ids = legacyIds[raw].orEmpty()
+            if (texts.isEmpty() && ids.isEmpty()) return@forEach
+            // 旧版本没有记录时间戳: 首次升级时以当前时间起算, 不会立即清掉仍可能需要的去重记录。
+            val at = legacyAt[raw] ?: now
+            val key = canonicalKey(parseNumericSnsId(raw), raw)
+            val previous = mergedRecords[key]
+            val combinedTexts = LinkedHashSet(previous?.texts.orEmpty()).apply { addAll(texts) }
+            mergedRecords[key] = AiCommentRecord(
+                texts = combinedTexts.toList().takeLast(MAX_AI_TEXTS_PER_POST),
+                commentIds = (previous?.commentIds.orEmpty() + ids).distinct(),
+                updatedAtMs = maxOf(previous?.updatedAtMs ?: 0L, at),
+            )
+        }
+        aiRecords.putAll(mergedRecords)
+        trimAiRecordsLocked()
+    }
+
+    private fun schedulePersist() {
+        synchronized(persistLock) {
+            pendingPersist?.cancel(false)
+            val generation = ++persistGeneration
+            pendingPersist = persistExecutor.schedule(
+                { writeStateSnapshot(generation) },
+                PERSIST_DEBOUNCE_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
+    /** Runs exclusively on [persistExecutor], so SQLite snapshot writes are strictly serialized. */
+    private fun writeStateSnapshot(expectedGeneration: Long) {
+        synchronized(persistLock) {
+            if (expectedGeneration != persistGeneration) return
+            pendingPersist = null
+        }
+        val snapshot: PersistedCommentState
+        synchronized(aiStateLock) {
+            if (!stateDirty) return
+            stateDirty = false
+            snapshot = PersistedCommentState(
+                records = aiRecords.toMap(),
+                handledAt = LinkedHashMap(handledAt),
+            )
+        }
+        // JSON 编码与 SQLite 写入都在锁外执行，不阻塞读取去重状态或发送前的检查。
+        runCatching { savedCommentState = DefaultJson.encodeToString(snapshot) }
+            .onFailure { error ->
+                WeLogger.w(TAG, "failed to persist auto-comment state", error)
+                synchronized(aiStateLock) { stateDirty = true }
+            }
+    }
+
+    private fun flushPendingState() {
+        runCatching {
+            val future = synchronized(persistLock) {
+                pendingPersist?.cancel(false)
+                pendingPersist = null
+                val generation = ++persistGeneration
+                persistExecutor.submit(Runnable { writeStateSnapshot(generation) })
+            }
+            future.get(PERSIST_FLUSH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }.onFailure { WeLogger.w(TAG, "failed to flush auto-comment state on disable", it) }
+    }
+
+    private fun handleFailedAttempt(postKey: String, createTimeSeconds: Long, reason: String) {
+        val now = System.currentTimeMillis()
+        if (now - createTimeSeconds * 1000L > MAX_RETRY_AGE_MS) {
+            rememberHandled(postKey)
+            WeLogger.i(TAG, "auto-comment give up on post older than 30min ($reason), key=$postKey")
+        } else {
+            lastAttemptAt[postKey] = now
+            WeLogger.i(TAG, "auto-comment attempt failed ($reason), retry after cooldown, key=$postKey")
+        }
+    }
+
+    private fun handleUnsentComment(
+        postKey: String,
+        snsId: Long?,
+        createTimeSeconds: Long,
+        text: String,
+        action: WeMomentsApi.ActionResult,
+    ) {
+        // error != null 表示异常发生在宿主 sendComment 调用中，属于“可能已发出”的模糊发送后状态：
+        // 保留发送前记下的已处理标记与 AI 文本，绝不重发；若评论延迟落库，AI 文本也能帮 DB 核对认出它。
+        if (action.error != null) return
+
+        // error == null 且 !sent 只会来自 WeMomentsApi.comment 的前置校验拒绝（未调用宿主发送方法），
+        // 属于明确未发出的失败。再核对一次评论表兜底；查询抛异常按已处理保守处理，避免重复发送。
+        val confirmedSent = snsId != null &&
+            runCatching { hasOwnComment(snsId) }.getOrDefault(true)
+        if (confirmedSent) return
+
+        forgetAiComment(postKey, text)
+        val now = System.currentTimeMillis()
+        if (now - createTimeSeconds * 1000L <= MAX_RETRY_AGE_MS) {
+            forgetHandled(postKey)
+            lastAttemptAt[postKey] = now
+            WeLogger.i(TAG, "auto-comment clearly unsent, retry after cooldown, key=$postKey, message=${action.message}")
+        } else {
+            WeLogger.i(TAG, "auto-comment unsent post older than 30min, give up, key=$postKey")
+        }
+    }
+
+    private fun canAttempt(postKey: String): Boolean = synchronized(lastAttemptAt) {
+        val now = System.currentTimeMillis()
+        val last = lastAttemptAt[postKey] ?: 0L
+        if (now - last < RETRY_INTERVAL_MS) return@synchronized false
+        lastAttemptAt[postKey] = now
+        true
     }
 }

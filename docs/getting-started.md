@@ -16,33 +16,27 @@ XiaoFeng 是一个微信增强模块, 可以通过 Xposed、Zygisk 或免 Root �
 
 ### 宿主版本支持
 
+符号解析完全依赖安装包内置的特性点表（`feature_points/`），当前仅内置 **国内版微信 8.0.78（versionCode 3180）** 一张表。其他版本与国际版没有对应特性点表，无法保证功能正常。
+
 #### 国内版
 
 | 状态 | 版本 | 下载 |
 |------|------|------|
-| ❌ 不支持 | < 8.0.65 | N/A |
-| 🔧 维护 | 8.0.65 ~ 8.0.68 | [8.0.65 官方](https://dldir1v6.qq.com/weixin/android/weixin8065android2960_0x28004137_arm64.apk) [8.0.66 官方](https://dldir1v6.qq.com/weixin/android/weixin8066android2980_0x28004234_arm64.apk) [8.0.67 官方](https://dldir1v6.qq.com/weixin/android/weixin8067android3000_0x28004332_arm64.apk) [8.0.68 官方](https://dldir1v6.qq.com/weixin/android/weixin8068android3020_0x28004434_arm64.apk) |
-| ✅ 支持 | 8.0.69 ~ 8.0.76 | [8.0.69 官方](https://dldir1v6.qq.com/weixin/android/weixin8069android3040_0x2800455a_arm64.apk) [8.0.70 官方](https://dldir1v6.qq.com/weixin/android/weixin8070android3060_0x28004634_arm64_1.apk) [8.0.71 官方](https://dldir1v6.qq.com/weixin/android/weixin8071android3080_0x28004734_arm64.apk) [8.0.72 官方](https://dldir1v6.qq.com/weixin/android/weixin8072android3100_0x28004835_arm64.apk) [8.0.74 官方](https://dldir1v6.qq.com/weixin/android/weixin8074android3120_0x28004a36_arm64.apk) [8.0.76 官方](https://dldir1v6.qq.com/weixin/android/weixin8076android3141_0x28004c31_arm64.apk) |
-| 🧪 初步适配 | 8.0.77 ~ 8.0.78 | [8.0.77 官方](https://dldir1v6.qq.com/weixin/android/weixin8077android3160_0x28004d30_arm64.apk) [8.0.78 官方](https://dldir1v6.qq.com/weixin/android/weixin8078android3160_0x28004e11_arm64.apk) |
+| ✅ 支持 | 8.0.78 (3180) | [8.0.78 官方](https://dldir1v6.qq.com/weixin/android/weixin8078android3160_0x28004e11_arm64.apk) |
+| ❌ 不支持 | 其他版本 | N/A |
 
 #### 国际版 (Google Play)
 
 | 状态 | 版本 | 下载 |
 |------|------|------|
-| 🔧 维护 | 8.0.68 ~ 8.0.69 | [8.0.68 APKMirror](https://www.apkmirror.com/apk/wechat/wechat/wechat-8-0-68-release/) [8.0.69 APKMirror](https://www.apkmirror.com/apk/wechat/wechat/wechat-8-0-69-release/) |
+| ❌ 不支持 | 全部版本 | N/A |
 
 #### 状态说明
 
 | 状态 | 说明 |
 |------|------|
-| ❌ 不支持 | 不适配该版本, 不接受任何来自该版本的问题反馈, 如果我心情好有小概率会尝试处理, 优先级极低 |
-| 🔧 维护 | 适配该版本, 但模块更新时不再主动在该版本上测试, 如遇问题请反馈, 优先级中等 |
-| ✅ 支持 | 适配该版本, 模块更新新功能与修复时在该版本上测试, 如遇任何问题请及时反馈, 优先级最高 |
-| 🧪 初步适配 | 正在适配该版本, 模块未在该版本上充分测试, 新功能与修复会在该版本上测试, 原有功能可能失效, 如遇问题请及时反馈, 优先级较高 |
-| 🗑️ 废弃 | 曾适配过该版本, 但因故放弃, 不再维护 |
-
-> 模块开始开发时针对的版本为国内版 8.0.65, 小于该版本即为「不支持」, 且若无特殊情况不会尝试适配。
-> 若未来因特殊原因放弃对某些 >= 8.0.65 版本的适配, 即为「废弃」。
+| ❌ 不支持 | 未内置该版本的特性点表，不适配该版本，不接受来自该版本的问题反馈 |
+| ✅ 支持 | 内置该版本特性点表并在该版本上测试；适配和功能修复优先针对该版本 |
 
 ## 功能概述
 

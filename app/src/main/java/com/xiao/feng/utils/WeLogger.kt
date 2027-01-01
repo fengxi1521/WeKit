@@ -222,16 +222,26 @@ object WeLogger {
         writer?.runCatching { flush() }
     }
 
+    /** 仅在 [recordFileLog] 已确认当前策略允许落盘后调用。 */
     private fun enqueue(record: WriteTask.Record) {
-        val policy = currentLogPolicy()
-        if (!policy.persist) return
         val isImportant = record.level == "E" || record.level == "W" || record.level == "A"
-        // 日志降噪只丢文件里的普通记录, logcat 的输出保持不变。
-        if (policy.reduced && !isImportant) return
         val hasRoom = isImportant || writeQueue.remainingCapacity() > RESERVED_IMPORTANT_CAPACITY
         if (!hasRoom || !writeQueue.offer(record)) {
             droppedRecords.incrementAndGet()
         }
+    }
+
+    private fun shouldPersistToFile(level: String): Boolean {
+        val policy = currentLogPolicy()
+        if (!policy.persist) return false
+        // 日志降噪只丢文件里的普通记录, logcat 的输出保持不变。
+        return !policy.reduced || level == "E" || level == "W" || level == "A"
+    }
+
+    private fun recordFileLog(level: String, tag: String?, msg: String, e: Throwable? = null) {
+        // 先过策略再分配 Record / LocalDateTime, 避免关闭落盘时每条日志白做对象分配。
+        if (!shouldPersistToFile(level)) return
+        enqueue(WriteTask.Record(level, tag, msg, e, LocalDateTime.now()))
     }
 
     /**
@@ -275,11 +285,19 @@ object WeLogger {
         return logPolicy
     }
 
+    @Volatile
+    private var cachedLogMarker: java.io.File? = null
+
     private val logWriteDisabledMarker: java.io.File?
-        get() = runCatching {
-            (KnownPaths.moduleRoot / "logs").createDirsSafe()
-                .resolve(".run_log_disabled").toFile()
-        }.getOrNull()
+        get() {
+            cachedLogMarker?.let { return it }
+            val marker = runCatching {
+                (KnownPaths.moduleRoot / "logs").createDirsSafe()
+                    .resolve(".run_log_disabled").toFile()
+            }.getOrNull()
+            if (marker != null) cachedLogMarker = marker
+            return marker
+        }
 
     /**
      * 把当前策略写进共享标记文件并刷新缓存。
@@ -422,54 +440,54 @@ object WeLogger {
 
     fun e(tag: String?, msg: String) {
         Log.e(TAG, "$tag: $msg")
-        enqueue(WriteTask.Record("E", tag, msg, null, LocalDateTime.now()))
+        recordFileLog("E", tag, msg)
     }
 
     fun w(tag: String?, msg: String) {
         Log.w(TAG, "$tag: $msg")
-        enqueue(WriteTask.Record("W", tag, msg, null, LocalDateTime.now()))
+        recordFileLog("W", tag, msg)
     }
 
     fun i(tag: String?, msg: String) {
         Log.i(TAG, "$tag: $msg")
-        enqueue(WriteTask.Record("I", tag, msg, null, LocalDateTime.now()))
+        recordFileLog("I", tag, msg)
     }
 
     fun d(tag: String?, msg: String) {
         Log.d(TAG, "$tag: $msg")
-        enqueue(WriteTask.Record("D", tag, msg, null, LocalDateTime.now()))
+        recordFileLog("D", tag, msg)
     }
 
     fun v(tag: String?, msg: String) {
         Log.v(TAG, "$tag: $msg")
-        enqueue(WriteTask.Record("V", tag, msg, null, LocalDateTime.now()))
+        recordFileLog("V", tag, msg)
     }
 
     // ========== Tag + String + Throwable ==========
 
     fun e(tag: String?, msg: String, e: Throwable) {
         Log.e(TAG, "$tag: $msg", e)
-        enqueue(WriteTask.Record("E", tag, msg, e, LocalDateTime.now()))
+        recordFileLog("E", tag, msg, e)
     }
 
     fun w(tag: String?, msg: String, e: Throwable) {
         Log.w(TAG, "$tag: $msg", e)
-        enqueue(WriteTask.Record("W", tag, msg, e, LocalDateTime.now()))
+        recordFileLog("W", tag, msg, e)
     }
 
     fun i(tag: String?, msg: String, e: Throwable) {
         Log.i(TAG, "$tag: $msg", e)
-        enqueue(WriteTask.Record("I", tag, msg, e, LocalDateTime.now()))
+        recordFileLog("I", tag, msg, e)
     }
 
     fun d(tag: String?, msg: String, e: Throwable) {
         Log.d(TAG, "$tag: $msg", e)
-        enqueue(WriteTask.Record("D", tag, msg, e, LocalDateTime.now()))
+        recordFileLog("D", tag, msg, e)
     }
 
     fun v(tag: String?, msg: String, e: Throwable) {
         Log.v(TAG, "$tag: $msg", e)
-        enqueue(WriteTask.Record("V", tag, msg, e, LocalDateTime.now()))
+        recordFileLog("V", tag, msg, e)
     }
 
     // ========== Stack Trace ==========
@@ -486,9 +504,10 @@ object WeLogger {
     // ========== Chunked ==========
 
     fun logChunked(priority: Int, tag: String, msg: String) {
+        val level = priority.toPriorityChar()
         if (msg.length <= CHUNK_SIZE) {
             Log.println(priority, TAG, "$tag: $msg")
-            enqueue(WriteTask.Record(priority.toPriorityChar(), tag, msg, null, LocalDateTime.now()))
+            recordFileLog(level, tag, msg)
             return
         }
 
@@ -500,21 +519,19 @@ object WeLogger {
             val truncMsg = "[chunked] truncated. consider writing to file for full dump."
             Log.println(priority, TAG, "$tag: $headMsg")
             Log.println(priority, TAG, "$tag: $truncMsg")
-            val timestamp = LocalDateTime.now()
-            enqueue(WriteTask.Record(priority.toPriorityChar(), tag, headMsg, null, timestamp))
-            enqueue(WriteTask.Record(priority.toPriorityChar(), tag, truncMsg, null, timestamp))
+            recordFileLog(level, tag, headMsg)
+            recordFileLog(level, tag, truncMsg)
             return
         }
 
         var i = 0
         var part = 1
-        val timestamp = LocalDateTime.now()
         while (i < len) {
             val end = min(i + CHUNK_SIZE, len)
             val chunk = msg.substring(i, end)
             val partMsg = "[part $part/$chunkCount] $chunk"
             Log.println(priority, TAG, "$tag: $partMsg")
-            enqueue(WriteTask.Record(priority.toPriorityChar(), tag, partMsg, null, timestamp))
+            recordFileLog(level, tag, partMsg)
             i += CHUNK_SIZE
             part++
         }

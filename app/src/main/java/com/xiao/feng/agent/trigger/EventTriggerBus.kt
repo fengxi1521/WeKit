@@ -67,11 +67,15 @@ class EventTriggerBus(
 
         val anyEligible = message.isNotEmpty() || sql.isNotEmpty()
         if (anyEligible && !registered) {
-            WeDatabaseListenerApi.addListener(this)
+            WeDatabaseListenerApi.addInsertListener(this)
+            WeDatabaseListenerApi.addUpdateListener(this)
+            WeDatabaseListenerApi.addQueryListener(this)
             registered = true
             WeLogger.i(TAG, "registered DB listeners (message=${message.size}, sql=${sql.size})")
         } else if (!anyEligible && registered) {
-            WeDatabaseListenerApi.removeListener(this)
+            WeDatabaseListenerApi.removeInsertListener(this)
+            WeDatabaseListenerApi.removeUpdateListener(this)
+            WeDatabaseListenerApi.removeQueryListener(this)
             registered = false
             WeLogger.i(TAG, "unregistered DB listeners (no event triggers)")
         }
@@ -99,7 +103,9 @@ class EventTriggerBus(
 
     fun cancelAll() {
         if (registered) {
-            WeDatabaseListenerApi.removeListener(this)
+            WeDatabaseListenerApi.removeInsertListener(this)
+            WeDatabaseListenerApi.removeUpdateListener(this)
+            WeDatabaseListenerApi.removeQueryListener(this)
             registered = false
         }
         message.values.forEach { it.buffer.cancel() }

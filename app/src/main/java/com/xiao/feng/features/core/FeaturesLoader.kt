@@ -5,8 +5,6 @@ import com.xiao.feng.constants.Preferences
 import com.xiao.feng.data.KvStore
 import com.xiao.feng.featurepoints.FeaturePointsTable
 import com.xiao.feng.featurepoints.abc.IResolveDex
-import com.xiao.feng.features.items.beautify.BeautifyConversationList
-import com.xiao.feng.features.items.chat.ConversationGrouping
 import com.xiao.feng.features.items.system.SafeMode
 import com.xiao.feng.i18n.LocaleResourceMode
 import com.xiao.feng.i18n.LocalizedContextFactory
@@ -27,9 +25,7 @@ object FeaturesLoader {
         val storedSwitches = KvStore.getBooleanEntries()
         allFeatures.filterIsInstance<SwitchFeature>().forEach { it.loadPersistedState(storedSwitches) }
         if (TargetProcesses.isInMain) {
-            // Migrate even when grouping is disabled or its legacy style needs reading. Reading
-            // legacy style later could mistake a new beauty toggle for the user's pre-upgrade choice.
-            ConversationGrouping.migrateTabStyle(BeautifyConversationList.isLayoutBeautificationEnabled)
+            allFeatures.forEach { it.migrateLegacyPreferences() }
         }
 
         val safeMode = SafeMode.isEnabled

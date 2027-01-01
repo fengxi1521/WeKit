@@ -1,11 +1,9 @@
 package com.xiao.feng.features.items.chat.ai
 
-import android.content.ContentValues
 import androidx.activity.ComponentActivity
 import com.xiao.feng.R
 import com.xiao.feng.data.KvStore
 import com.xiao.feng.data.KvStore.prefOption
-import com.xiao.feng.features.api.core.WeDatabaseListenerApi
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.utils.TargetProcess
@@ -18,7 +16,7 @@ import com.xiao.feng.utils.WeLogger
  * 与「艾特回复」「昵称回复」共用 API 配置、人设、生效群聊; 只在这里配置
  * 是否要求抢到红包、引用概率、延迟和上下文条数。
  */
-object QuoteReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
+object QuoteReply : ClickableFeature() {
 
     override val technicalId = "引用回复"
     override val nameRes = R.string.feature_quote_reply_name
@@ -52,17 +50,14 @@ object QuoteReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     }
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        ReplyInsertCoordinator.acquire(ReplyTrigger.QUOTE)
         WeLogger.i("QuoteReply", "listener enabled")
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        ReplyInsertCoordinator.release(ReplyTrigger.QUOTE)
         WeLogger.i("QuoteReply", "listener disabled")
     }
-
-    override fun onInsert(table: String, values: ContentValues) =
-        AtReply.handleInsertFor(ReplyTrigger.QUOTE, table, values)
 
     override fun onClick(context: ComponentActivity) = showQuoteReplyDialog(context)
 }

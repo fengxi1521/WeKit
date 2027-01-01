@@ -32,10 +32,7 @@ object AutoRepostMoments : AutoMomentsBase(),
     private val settings = MomentsAutomationSettings.Repost
     private val handledSnsIds = ConcurrentHashMap.newKeySet<String>()
     private val lastAttemptAt = ConcurrentHashMap<String, Long>()
-    private val actionLock = Any()
-
-    @Volatile
-    private var lastActionSentAt = 0L
+    private val rateLimiter = MomentActionRateLimiter()
 
     private var forwardedSnsIds by KvStore.prefOption(
         "moments_auto_forward_forwarded_ids",
@@ -47,7 +44,8 @@ object AutoRepostMoments : AutoMomentsBase(),
         startAutomation()
         handledSnsIds.clear()
         lastAttemptAt.clear()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("SnsInfo"))
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("SnsInfo"))
         AutoRefresh.addListener(this)
         installTimelineHooks()
         if (settings.hasAllLoadedTargets()) scanCachedTargetMoments()
@@ -55,7 +53,8 @@ object AutoRepostMoments : AutoMomentsBase(),
 
     override fun onDisable() {
         stopAutomation()
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         AutoRefresh.removeListener(this)
     }
 
@@ -171,54 +170,52 @@ object AutoRepostMoments : AutoMomentsBase(),
         }
         if (!canAttempt(snsTableId)) return
 
-        val result = sendWithDelay(
-            delay = rules.interval.value(),
-            // Committed while the action lock is still held: a repost whose media download outlives
+        val result = rateLimiter.run(rules.interval.value()) {
+            val outcome = if (!isAutomationCurrent(scope)) {
+                WeMomentsApi.ActionResult(success = true, sent = false, message = "automation stopped")
+            } else {
+                val latestOwner = WeMomentsApi.getOwnerWxId(snsInfo)?.trim().orEmpty()
+                val latestRules = settings.resolve(latestOwner)
+                when {
+                    latestOwner.isBlank() || latestOwner == WeApi.selfWxId ->
+                        WeMomentsApi.ActionResult(success = true, sent = false, message = "target skipped")
+
+                    source != "visible" && latestRules.effectiveMode != MomentAutomationMode.ALL_LOADED ->
+                        WeMomentsApi.ActionResult(success = true, sent = false, message = "mode changed")
+
+                    !matchesPublicationWindow(snsInfo, latestRules.effectiveMode, scope) ->
+                        WeMomentsApi.ActionResult(success = true, sent = false, message = "predates activation")
+
+                    !latestRules.matchesMoment(snsInfo) ->
+                        WeMomentsApi.ActionResult(success = true, sent = false, message = "rules changed")
+
+                    WeMomentsApi.isDeleted(snsInfo) ->
+                        WeMomentsApi.ActionResult(success = true, sent = false, message = "deleted/recalled")
+
+                    isAlreadyForwarded(snsTableId) ->
+                        WeMomentsApi.ActionResult(success = true, sent = false, message = "already forwarded")
+
+                    else -> runBlocking {
+                        WeMomentsApi.quickRepostEnsuringCached(snsInfo, shouldSend = {
+                            val currentRules = settings.resolve(owner)
+                            isAutomationCurrent(scope) &&
+                                    (source == "visible" || currentRules.effectiveMode == MomentAutomationMode.ALL_LOADED) &&
+                                    matchesPublicationWindow(snsInfo, currentRules.effectiveMode, scope) &&
+                                    currentRules.matchesMoment(snsInfo) &&
+                                    !WeMomentsApi.isDeleted(snsInfo) && !isAlreadyForwarded(snsTableId)
+                        })
+                    }
+                }
+            }
+            // Committed while the rate-limit lock is still held: a repost whose media download outlives
             // RETRY_INTERVAL_MS (routine for videos/live photos) lets a second thread clear
             // canAttempt and queue up on the lock, and if the mark landed after the lock was
             // released that thread would see isAlreadyForwarded == false and post a duplicate.
-            commit = { committed ->
-                if (committed.success && isAutomationCurrent(scope)) {
-                    handledSnsIds.add(snsTableId)
-                    if (committed.sent) markForwarded(snsTableId)
-                }
+            if (outcome.success && isAutomationCurrent(scope)) {
+                handledSnsIds.add(snsTableId)
+                if (outcome.sent) markForwarded(snsTableId)
             }
-        ) {
-            if (!isAutomationCurrent(scope)) {
-                return@sendWithDelay WeMomentsApi.ActionResult(success = true, sent = false, message = "automation stopped")
-            }
-            val latestOwner = WeMomentsApi.getOwnerWxId(snsInfo)?.trim().orEmpty()
-            val latestRules = settings.resolve(latestOwner)
-            when {
-                latestOwner.isBlank() || latestOwner == WeApi.selfWxId ->
-                    WeMomentsApi.ActionResult(success = true, sent = false, message = "target skipped")
-
-                source != "visible" && latestRules.effectiveMode != MomentAutomationMode.ALL_LOADED ->
-                    WeMomentsApi.ActionResult(success = true, sent = false, message = "mode changed")
-
-                !matchesPublicationWindow(snsInfo, latestRules.effectiveMode, scope) ->
-                    WeMomentsApi.ActionResult(success = true, sent = false, message = "predates activation")
-
-                !latestRules.matchesMoment(snsInfo) ->
-                    WeMomentsApi.ActionResult(success = true, sent = false, message = "rules changed")
-
-                WeMomentsApi.isDeleted(snsInfo) ->
-                    WeMomentsApi.ActionResult(success = true, sent = false, message = "deleted/recalled")
-
-                isAlreadyForwarded(snsTableId) ->
-                    WeMomentsApi.ActionResult(success = true, sent = false, message = "already forwarded")
-
-                else -> runBlocking {
-                    WeMomentsApi.quickRepostEnsuringCached(snsInfo, shouldSend = {
-                        val currentRules = settings.resolve(owner)
-                        isAutomationCurrent(scope) &&
-                                (source == "visible" || currentRules.effectiveMode == MomentAutomationMode.ALL_LOADED) &&
-                                matchesPublicationWindow(snsInfo, currentRules.effectiveMode, scope) &&
-                                currentRules.matchesMoment(snsInfo) &&
-                                !WeMomentsApi.isDeleted(snsInfo) && !isAlreadyForwarded(snsTableId)
-                    })
-                }
-            }
+            outcome
         }
 
         if (result.success) {
@@ -243,26 +240,6 @@ object AutoRepostMoments : AutoMomentsBase(),
             runCatching { processSnsInfo(snsInfo, source, scope) }
                 .onFailure { WeLogger.w(TAG, "auto-forward processing failed", it) }
         }
-    }
-
-    /**
-     * Runs [block] under the action lock, honouring the configured 操作间隔, then applies [commit]
-     * to the outcome *before* the lock is released so no other thread can observe a published
-     * repost as not-yet-forwarded.
-     */
-    private fun sendWithDelay(
-        delay: Long,
-        commit: (WeMomentsApi.ActionResult) -> Unit,
-        block: () -> WeMomentsApi.ActionResult
-    ): WeMomentsApi.ActionResult = synchronized(actionLock) {
-        if (delay > 0L) {
-            val wait = delay - (System.currentTimeMillis() - lastActionSentAt)
-            if (wait > 0L) Thread.sleep(wait)
-        }
-        val result = block()
-        if (result.sent) lastActionSentAt = System.currentTimeMillis()
-        commit(result)
-        result
     }
 
     private fun isAlreadyForwarded(snsTableId: String): Boolean = snsTableId in forwardedSnsIds

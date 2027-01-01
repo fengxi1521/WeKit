@@ -115,11 +115,11 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
 
     override fun onEnable() {
         if (!scope.coroutineContext[Job]!!.isActive) scope = newScope()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         scope.cancel()
         dedupKeys.clear()
         lastReplyAt.clear()

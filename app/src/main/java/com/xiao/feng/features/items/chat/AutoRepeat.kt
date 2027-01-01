@@ -36,6 +36,7 @@ import com.xiao.feng.features.api.core.models.IWeContact
 import com.xiao.feng.features.api.core.models.MessageType
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.features.items.chat.ai.BoundedDedupSet
 import com.xiao.feng.ui.content.AlertDialogContent
 import com.xiao.feng.ui.content.Button
 import com.xiao.feng.ui.content.ContactsSelector
@@ -180,7 +181,7 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     private val lock = Any()
     private val states = HashMap<String, ConversationState>()
-    private val seenKeys = LinkedHashSet<String>()
+    private val seenKeys = BoundedDedupSet<String>(MAX_SEEN_KEYS)
 
     /** `会话|内容` -> 最近一次自动复读的时间, 用于冷却窗口内不重复同一句。 */
     private val lastRepeatedAt = LinkedHashMap<String, Long>()
@@ -189,11 +190,11 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     override fun onEnable() {
         if (!scope.coroutineContext[Job]!!.isActive) scope = newScope()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         scope.cancel()
         synchronized(lock) {
             states.clear()
@@ -251,12 +252,6 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             if (token != DICE_TOKEN) {
                 val dedupKey = "$talker|$token|${values.get("createTime")}|${values.get("msgSvrId")}"
                 if (!seenKeys.add(dedupKey)) return@synchronized false
-                if (seenKeys.size > MAX_SEEN_KEYS) {
-                    seenKeys.iterator().run {
-                        next()
-                        remove()
-                    }
-                }
             }
 
             val state = states.getOrPut(talker) { ConversationState() }

@@ -14,6 +14,7 @@ import com.xiao.feng.features.api.core.models.MessageType
 import com.xiao.feng.features.api.ui.WeChatInputBarMenuApi
 import com.xiao.feng.features.api.ui.WeCurrentConversationApi
 import com.xiao.feng.features.core.FeatureCategoryIds
+import com.xiao.feng.features.items.chat.ai.BoundedDedupSet
 import com.xiao.feng.features.core.SwitchFeature
 import com.xiao.feng.features.items.chat_input_bar_menu.localizedChatInputString
 import com.xiao.feng.ui.content.ContactsSelector
@@ -58,7 +59,7 @@ object FollowRepeat : SwitchFeature(), WeDatabaseListenerApi.IInsertListener {
     private var entries: Set<String> by prefOption(KEY_ENTRIES, emptySet<String>())
 
     private val lock = Any()
-    private val seenKeys = LinkedHashSet<String>()
+    private val seenKeys = BoundedDedupSet<String>(MAX_SEEN_KEYS)
 
     private var scope = newScope()
 
@@ -79,12 +80,12 @@ object FollowRepeat : SwitchFeature(), WeDatabaseListenerApi.IInsertListener {
     override fun onEnable() {
         if (!scope.coroutineContext[Job]!!.isActive) scope = newScope()
         WeChatInputBarMenuApi.addProvider(provider)
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
     }
 
     override fun onDisable() {
         WeChatInputBarMenuApi.removeProvider(provider)
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         scope.cancel()
         synchronized(lock) { seenKeys.clear() }
     }
@@ -133,12 +134,6 @@ object FollowRepeat : SwitchFeature(), WeDatabaseListenerApi.IInsertListener {
                 "${values.getAsLong("createTime")}|${values.getAsLong("msgSvrId")}"
         synchronized(lock) {
             if (!seenKeys.add(dedupKey)) return
-            if (seenKeys.size > MAX_SEEN_KEYS) {
-                seenKeys.iterator().run {
-                    next()
-                    remove()
-                }
-            }
         }
 
         // 媒体消息可能还在下载/落盘, 稍等再取文件路径, 否则语音时长或图片 md5 会取不到。

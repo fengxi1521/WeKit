@@ -130,8 +130,8 @@ object KvStore {
     /**
      * Reads many boolean preferences with a single query per [MAX_KEYS_PER_QUERY] keys.
      *
-     * Settings screens render hundreds of switches; calling [getBoolOrDef] row by row issues one
-     * SQLite query per row on the UI thread. Keys absent from the returned map have no stored value.
+     * Settings screens render hundreds of switches; uncached [getBoolOrDef] misses fall back to
+     * individual SQLite queries on the UI thread. Keys absent from the returned map have no stored value.
      */
     fun getBooleans(keys: Collection<String>): Map<String, Boolean> {
         if (keys.isEmpty()) return emptyMap()

@@ -37,10 +37,7 @@ object AutoLikeMoments : AutoMomentsBase(),
 
     /** 好友判定结果缓存, 避免扫描缓存朋友圈时对同一个人反复查 rcontact。 */
     private val friendStatus = ConcurrentHashMap<String, FriendStatus>()
-    private val actionLock = Any()
-
-    @Volatile
-    private var lastActionSentAt = 0L
+    private val rateLimiter = MomentActionRateLimiter()
 
     override fun onEnable() {
         MomentsAutomationSettings.Like.requireReady()
@@ -48,7 +45,8 @@ object AutoLikeMoments : AutoMomentsBase(),
         handledSnsIds.clear()
         lastAttemptAt.clear()
         friendStatus.clear()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("SnsInfo"))
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("SnsInfo"))
         AutoRefresh.addListener(this)
         installTimelineHooks()
         if (settings.hasAllLoadedTargets()) scanCachedTargetMoments()
@@ -56,7 +54,8 @@ object AutoLikeMoments : AutoMomentsBase(),
 
     override fun onDisable() {
         stopAutomation()
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         AutoRefresh.removeListener(this)
     }
 
@@ -195,9 +194,9 @@ object AutoLikeMoments : AutoMomentsBase(),
         }
         if (!canAttempt(snsTableId)) return
 
-        val result = sendWithDelay(rules.interval.value()) {
+        val result = rateLimiter.run(rules.interval.value()) {
             if (!isAutomationCurrent(scope)) {
-                return@sendWithDelay WeMomentsApi.ActionResult(success = true, sent = false, message = "automation stopped")
+                return@run WeMomentsApi.ActionResult(success = true, sent = false, message = "automation stopped")
             }
             val latestOwner = WeMomentsApi.getOwnerWxId(snsInfo)?.trim().orEmpty()
             val latestRules = settings.resolve(latestOwner)
@@ -267,19 +266,6 @@ object AutoLikeMoments : AutoMomentsBase(),
             runCatching { processSnsInfo(snsInfo, source, scope) }
                 .onFailure { WeLogger.w(TAG, "auto-like processing failed", it) }
         }
-    }
-
-    private fun sendWithDelay(
-        delay: Long,
-        block: () -> WeMomentsApi.ActionResult
-    ): WeMomentsApi.ActionResult = synchronized(actionLock) {
-        if (delay > 0L) {
-            val wait = delay - (System.currentTimeMillis() - lastActionSentAt)
-            if (wait > 0L) Thread.sleep(wait)
-        }
-        val result = block()
-        if (result.sent) lastActionSentAt = System.currentTimeMillis()
-        result
     }
 
     private fun actionLabel(action: MomentAutomationAction): String =

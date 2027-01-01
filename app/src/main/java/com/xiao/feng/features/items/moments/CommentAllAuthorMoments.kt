@@ -266,7 +266,7 @@ object CommentAllAuthorMoments : ClickableFeature(), WeMomentsContextMenuApi.IMe
             commented++
             // 让 AI 回复仍能认出这条评论, 并避免自动评论对同一条朋友圈再发一次。
             if (snsId != null) AutoCommentMoments.rememberPostedComment(snsId.toString(), text)
-            AutoCommentMoments.markCommentHandled(tableId)
+            AutoCommentMoments.markCommentHandled(snsId?.toString() ?: tableId)
             delay(commentDelayMillis())
         }
 
