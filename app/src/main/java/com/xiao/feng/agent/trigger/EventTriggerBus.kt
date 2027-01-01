@@ -194,7 +194,7 @@ class EventTriggerBus(
     }
 
     private val compiledRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
-    private const val MAX_CACHED_TRIGGER_REGEX = 128
+    private val maxCachedTriggerRegex = 128
 
     /** A null/blank pattern imposes no constraint; otherwise the value must contain a match. */
     private fun regexOk(pattern: String?, value: String?): Boolean {
@@ -207,7 +207,7 @@ class EventTriggerBus(
     private fun cachedRegex(pattern: String): Regex {
         compiledRegexCache[pattern]?.let { return it }
         val compiled = Regex(pattern)
-        if (compiledRegexCache.size >= MAX_CACHED_TRIGGER_REGEX) compiledRegexCache.clear()
+        if (compiledRegexCache.size >= maxCachedTriggerRegex) compiledRegexCache.clear()
         compiledRegexCache[pattern] = compiled
         return compiled
     }
