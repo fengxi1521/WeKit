@@ -71,6 +71,14 @@ jobs:
           test -x "$NDK_BIN/aarch64-linux-android$MIN_SDK-clang"
           test -x "$NDK_BIN/llvm-strip"
 
+      - name: Set up lsparanoid O-MVLL toolchain
+        run: |
+          python3 libs/common/lsparanoid/tools/setup-native-toolchain.py --sdk "$ANDROID_HOME"
+          LSP_HOME="$HOME/.local/share/lspeciallyparanoid/toolchains/omvll-1.9.1"
+          echo "ORG_GRADLE_PROJECT_lspNdkVersion=29.0.14206865" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_lspOmvllPlugin=$LSP_HOME/omvll-ndk.so" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_lspOmvllPythonPath=$LSP_HOME/Python-3.10.7/Lib" >> "$GITHUB_ENV"
+
       - name: Build debug APKs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -80,6 +88,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./x build --release
+
+      - name: Verify release protection and Zygisk payload
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, zipfile
+          apks = sorted(pathlib.Path("app/build/outputs/apk/standard/release").glob("*.apk"))
+          assert apks, "no standard release APK produced"
+          for apk in apks:
+              with zipfile.ZipFile(apk) as z:
+                  names = z.namelist()
+                  assert "lib/arm64-v8a/libxfeng_zygisk.so" in names, f"Zygisk injector missing in {apk}"
+                  decoders = [n for n in names if re.fullmatch(r"lib/arm64-v8a/liblsp_[0-9a-f]{24}\.so", n)]
+                  assert decoders, f"lsparanoid decoder .so missing in {apk}"
+                  arsc = z.read("resources.arsc")
+                  marker = "未选择群聊（不生效）"
+                  assert marker.encode("utf-8") not in arsc and marker.encode("utf-16le") not in arsc, \
+                      f"string resources not protected in {apk}"
+              print(f"OK protected dual-format APK: {apk} (decoder={decoders})")
+          PY
 
       - name: Generate update manifests
         run: |
