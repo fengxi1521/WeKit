@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
+import com.xiao.feng.constants.Preferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -298,7 +299,11 @@ object AutoRepeat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             } else {
                 runCatching { WeMessageApi.sendText(talker, token) }.getOrDefault(false)
             }
-            WeLogger.i(TAG, "auto repeat: talker=$talker threshold=$threshold-$thresholdMax dice=${token == DICE_TOKEN} sent=$sent")
+            if (Preferences.verboseLog) {
+                WeLogger.i(TAG, "auto repeat: talker=$talker threshold=$threshold-$thresholdMax dice=${token == DICE_TOKEN} sent=$sent")
+            } else {
+                WeLogger.i(TAG, "auto repeat: threshold=$threshold-$thresholdMax dice=${token == DICE_TOKEN} sent=$sent")
+            }
         }
     }
 

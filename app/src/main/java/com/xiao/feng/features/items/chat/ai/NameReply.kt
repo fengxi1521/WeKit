@@ -75,10 +75,23 @@ object NameReply : ClickableFeature() {
         WeLogger.i("NameReply", "feature object initialized")
     }
 
-    private fun nameAliasList(): List<String> =
-        nameAliases.split(',', '，', '、', ' ', '\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+    private val aliasCacheLock = Any()
+    private var cachedAliasRaw: String? = null
+    private var cachedAliasValue: List<String> = emptyList()
+
+    /** 偏好字符串未变化时直接复用上次切分结果, 避免每条群消息重复 split 分配列表。 */
+    private fun nameAliasList(): List<String> {
+        val raw = nameAliases
+        synchronized(aliasCacheLock) {
+            if (cachedAliasRaw != raw) {
+                cachedAliasRaw = raw
+                cachedAliasValue = raw.split(',', '，', '、', ' ', '\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            }
+            return cachedAliasValue
+        }
+    }
 
     /** 有自定义关键词时只认关键词, 否则回落到昵称自动匹配 (含四字以内昵称的两字缩写)。 */
     fun isNameMentioned(talker: String, content: String): Boolean {

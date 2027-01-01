@@ -3,6 +3,7 @@ package com.xiao.feng.features.items.chat
 import android.content.ContentValues
 import androidx.activity.ComponentActivity
 import com.xiao.feng.R
+import com.xiao.feng.constants.Preferences
 import com.xiao.feng.data.KvStore.prefOption
 import com.xiao.feng.features.api.core.WeDatabaseApi
 import com.xiao.feng.features.api.core.WeDatabaseListenerApi
@@ -168,10 +169,17 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                     sent++
                 }
             }
-            WeLogger.i(
-                TAG,
-                "auto reply rule=${rule.id} talker=$talker items=${items.size} sent=$sent",
-            )
+            if (Preferences.verboseLog) {
+                WeLogger.i(
+                    TAG,
+                    "auto reply rule=${rule.id} talker=$talker items=${items.size} sent=$sent",
+                )
+            } else {
+                WeLogger.i(
+                    TAG,
+                    "auto reply rule=${rule.id} items=${items.size} sent=$sent",
+                )
+            }
         }
     }
 

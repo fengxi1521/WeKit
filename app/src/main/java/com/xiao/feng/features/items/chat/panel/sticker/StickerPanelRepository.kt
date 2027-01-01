@@ -43,6 +43,9 @@ import kotlin.io.path.writeText
 
 object StickerPanelRepository {
     private const val LEGACY_IMPORT_PACK = "导入"
+    private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
+    private val NON_IDENTITY_CHARS = Regex("[^A-Za-z0-9_-]")
+    private val MD5_HEX_REGEX = Regex("[A-Fa-f0-9]{32}")
     private val recentsFile get() = PanelPaths.stickerPanelDir / "recents.json"
     private val onlineRecentsFile get() = PanelPaths.stickerPanelDir / ".online_recents.json"
     private val statsFile get() = PanelPaths.stickerPanelDir / ".stats.json"
@@ -558,7 +561,7 @@ object StickerPanelRepository {
     private fun isStickerFile(path: Path) =
         path.isRegularFile() && !path.name.endsWith(".part") && MediaFileTypeDetector.detectImage(path) != null
 
-    private fun sanitizeName(value: String) = value.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    private fun sanitizeName(value: String) = value.trim().replace(ILLEGAL_FILENAME_CHARS, "_")
 
     private fun requirePackName(value: String): String {
         val name = sanitizeName(value)
@@ -589,12 +592,12 @@ object StickerPanelRepository {
         sanitizeName(item.remoteObjectId ?: item.id).ifBlank { "sticker" }.take(96)
 
     private fun telegramIdentity(fileUniqueId: String): String =
-        "telegram_" + fileUniqueId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        "telegram_" + fileUniqueId.replace(NON_IDENTITY_CHARS, "_")
             .ifBlank { "sticker" }
             .take(80)
 
     private fun weChatIdentity(md5: String): String {
-        require(md5.matches(Regex("[A-Fa-f0-9]{32}"))) { "微信表情 MD5 无效" }
+        require(md5.matches(MD5_HEX_REGEX)) { "微信表情 MD5 无效" }
         return "wechat_${md5.lowercase()}"
     }
 

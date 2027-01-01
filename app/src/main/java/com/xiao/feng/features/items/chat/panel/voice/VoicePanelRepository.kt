@@ -41,6 +41,7 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 object VoicePanelRepository {
+    private val ILLEGAL_FILENAME_CHARS = Regex("[\\\\/:*?\"<>|]")
     private val statsFile get() = PanelPaths.voicePanelDir / ".stats.json"
     private val onlineRecentsFile get() = PanelPaths.voicePanelDir / ".online_recents.json"
     private val ordersFile get() = PanelPaths.voicePanelDir / ".orders.json"
@@ -492,7 +493,7 @@ object VoicePanelRepository {
             }
         }
 
-    private fun sanitizeName(value: String) = value.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    private fun sanitizeName(value: String) = value.trim().replace(ILLEGAL_FILENAME_CHARS, "_")
 
     private fun requirePackName(value: String): String {
         val name = sanitizeName(value)

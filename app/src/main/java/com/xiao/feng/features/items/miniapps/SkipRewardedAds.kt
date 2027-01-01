@@ -91,6 +91,12 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
 
     /** 混淆标识符 (webpack 局部变量/函数名, 可能含 $)。 */
     private const val ID = "[A-Za-z_$][A-Za-z0-9_$]*"
+    private val REQUEST_HELPER_REGEX = Regex(
+        """await ($ID)\(\{apiName:"webapi_getadvert",reqData:\{action:"weapp_comm",""" +
+            """request_data:JSON\.stringify\(\{rpc_method:"VerifyAdRewardEligibility""""
+    )
+    private val MB_CHANNEL_FIELD_REGEX = Regex("""\.mb=new $ID\(""")
+    private val MB_ID_FIELD_REGEX = Regex("""\.mbId""")
 
     // 广告数据请求日志: 打印 webapi_getadvert 的请求内容 (主进程)。
     // 能看到奖励广告数据放行、发奖关键请求 VerifyAdRewardEligibility。
@@ -350,17 +356,13 @@ object SkipRewardedAds : SwitchFeature(), IResolveDex {
 
     /** 发请求助手 (marker 用): VerifyAdRewardEligibility 请求上下文里的调用名。 */
     private fun findRequestHelper(content: String): String? {
-        val re = Regex(
-            """await ($ID)\(\{apiName:"webapi_getadvert",reqData:\{action:"weapp_comm",""" +
-                """request_data:JSON\.stringify\(\{rpc_method:"VerifyAdRewardEligibility""""
-        )
-        return re.find(content)?.groupValues?.get(1)
+        return REQUEST_HELPER_REGEX.find(content)?.groupValues?.get(1)
     }
 
     /** MB 通道实例字段存在性校验 (t.mb / q.mbId), 属性名若改版会在这里暴露。 */
     private fun hasMbChannel(content: String): Boolean {
-        return Regex("""\.mb=new $ID\(""").containsMatchIn(content) &&
-            Regex("""\.mbId""").containsMatchIn(content)
+        return MB_CHANNEL_FIELD_REGEX.containsMatchIn(content) &&
+            MB_ID_FIELD_REGEX.containsMatchIn(content)
     }
 
     private fun buildSkip(reward: String, close: String, req: String?): String {

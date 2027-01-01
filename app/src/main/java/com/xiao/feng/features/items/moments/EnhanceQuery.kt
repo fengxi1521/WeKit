@@ -1,6 +1,7 @@
 package com.xiao.feng.features.items.moments
 
 import com.xiao.feng.R
+import com.xiao.feng.constants.Preferences
 import com.xiao.feng.features.api.core.WeDatabaseListenerApi
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.features.core.SwitchFeature
@@ -27,7 +28,9 @@ object EnhanceQuery : SwitchFeature(), WeDatabaseListenerApi.IQueryListener {
         val rewritten = rewriteSql(sql)
 
         if (rewritten != sql) {
-            WeLogger.i(TAG, "enhanced moments SQL query")
+            if (Preferences.verboseLog) {
+                WeLogger.i(TAG, "enhanced moments SQL query")
+            }
             return rewritten
         }
 

@@ -193,10 +193,22 @@ class EventTriggerBus(
         return true
     }
 
+    private val compiledRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private const val MAX_CACHED_TRIGGER_REGEX = 128
+
     /** A null/blank pattern imposes no constraint; otherwise the value must contain a match. */
     private fun regexOk(pattern: String?, value: String?): Boolean {
         if (pattern.isNullOrBlank()) return true
         if (value == null) return false
-        return runCatching { Regex(pattern).containsMatchIn(value) }.getOrDefault(false)
+        return runCatching { cachedRegex(pattern).containsMatchIn(value) }.getOrDefault(false)
+    }
+
+    /** 规则正则在每次 SQL 事件触发时复用编译结果; 非法正则仍按原语义返回 false。 */
+    private fun cachedRegex(pattern: String): Regex {
+        compiledRegexCache[pattern]?.let { return it }
+        val compiled = Regex(pattern)
+        if (compiledRegexCache.size >= MAX_CACHED_TRIGGER_REGEX) compiledRegexCache.clear()
+        compiledRegexCache[pattern] = compiled
+        return compiled
     }
 }
