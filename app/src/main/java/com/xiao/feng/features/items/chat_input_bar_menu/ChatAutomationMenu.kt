@@ -33,10 +33,7 @@ object ChatAutomationMenu : ApiFeature(), WeChatInputBarMenuApi.IActionItemsProv
 
     override fun getActionItems(): List<WeChatInputBarMenuApi.ActionItem> {
         val talker = WeCurrentConversationApi.value
-        val groupOff = talker.isGroupChatWxId && (
-            !AutoRepeat.isGroupEnabled(talker) ||
-                (AutoRepeat.targets.isNotEmpty() && talker !in AutoRepeat.targets)
-            )
+        val groupOff = talker.isGroupChatWxId && !AutoRepeat.isGroupEnabled(talker)
         val autoRepeatLabel = when {
             !AutoRepeat.isEnabled -> localizedChatInputString(R.string.auto_repeat_menu_label_off)
             groupOff -> localizedChatInputString(R.string.auto_repeat_menu_label_group_off)

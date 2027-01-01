@@ -55,7 +55,6 @@ object AtReply : ClickableFeature() {
     private const val KEY_CONTEXT_COUNT = "at_reply_context_count"
     private const val KEY_PERSONA = "at_reply_persona"
     private const val KEY_AUTO_ADD_NEW_GROUPS = "at_reply_auto_add_new_groups"
-    private const val KEY_EXCLUDED_TARGETS = "at_reply_excluded_targets"
     private const val KEY_KNOWN_GROUPS = "at_reply_known_groups"
     private const val KEY_KNOWN_GROUPS_BASELINE = "at_reply_known_groups_baseline_done"
     private const val KEY_QUOTE_SOURCE = "at_reply_quote_source"
@@ -63,11 +62,8 @@ object AtReply : ClickableFeature() {
     private const val KEY_API_KEY = "at_reply_api_key"
     private const val KEY_REPLY_EVERY_N_ATS = "at_reply_every_n_ats"
 
-    /** 生效群聊; 空集合表示全部群聊。 */
+    /** 生效群聊白名单; 空集合表示不对任何群聊生效, 需明确勾选。 */
     var targets: Set<String> by prefOption(KEY_TARGETS, emptySet<String>())
-
-    /** 全部群聊模式下被单独关闭的群; 只在 [targets] 为空时生效。 */
-    var excludedTargets: Set<String> by prefOption(KEY_EXCLUDED_TARGETS, emptySet<String>())
 
     var replyDelaySeconds: Int by prefOption(KEY_DELAY, 2)
 
@@ -126,26 +122,20 @@ object AtReply : ClickableFeature() {
     fun hasCredentials(): Boolean = apiKey.isNotBlank() || AiChat.isConfigured()
 
     /** 本群当前是否生效; 聊天菜单里的单群开关用它显示状态。 */
-    fun isGroupEnabled(talker: String): Boolean =
-        if (targets.isEmpty()) talker !in excludedTargets else talker in targets
+    fun isGroupEnabled(talker: String): Boolean = talker in targets
 
-    /** 聊天菜单长按: 只改本群的生效状态, 不影响其他群。 */
+    /** 聊天菜单长按: 只改本群在白名单中的生效状态, 不影响其他群。 */
     fun setGroupEnabled(talker: String, enabled: Boolean) {
         if (!talker.isGroupChatWxId) return
-        if (targets.isEmpty()) {
-            excludedTargets = if (enabled) excludedTargets - talker else excludedTargets + talker
-        } else {
-            targets = if (enabled) targets + talker else targets - talker
-        }
+        targets = if (enabled) targets + talker else targets - talker
     }
 
-    /** 「进群自动启用」入口: 复用聊天菜单长按的 per-group 生效语义。 */
+    /** 「进群自动启用」入口: 把群加入生效白名单。 */
     fun addToGroup(groupId: String) = setGroupEnabled(groupId, true)
 
-    /** 「退群清理」入口: 从 targets / excludedTargets 同时移除该群。 */
+    /** 「退群清理」入口: 从生效白名单中移除该群。 */
     fun removeFromGroup(groupId: String) {
-        if (targets.isNotEmpty() && groupId in targets) targets = targets - groupId
-        if (groupId in excludedTargets) excludedTargets = excludedTargets - groupId
+        if (groupId in targets) targets = targets - groupId
     }
 
     /** 把当前已有的群记为已知; 开启「新群自动加入」时调用, 避免把老群当成新群。 */

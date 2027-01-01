@@ -4341,7 +4341,7 @@
     <string name="ai_chat_bubble_min_title">最小間隔</string>
     <string name="ai_chat_bubble_max_title">最大間隔</string>
     <string name="keyword_auto_reply_targets_title">生效會話</string>
-    <string name="keyword_auto_reply_targets_empty">全部聊天</string>
+    <string name="keyword_auto_reply_targets_empty">未選擇聊天（不生效）</string>
     <string name="keyword_auto_reply_targets_count">已選擇 %1$d 個會話</string>
     <string name="keyword_auto_reply_targets_select">選擇會話</string>
     <string name="xfeng_module_menu_entry">小楓模組</string>

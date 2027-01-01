@@ -4429,7 +4429,7 @@
     <string name="ai_chat_bubble_min_title">Minimum interval</string>
     <string name="ai_chat_bubble_max_title">Maximum interval</string>
     <string name="keyword_auto_reply_targets_title">Chat scope</string>
-    <string name="keyword_auto_reply_targets_empty">All chats</string>
+    <string name="keyword_auto_reply_targets_empty">No chats selected (disabled)</string>
     <string name="keyword_auto_reply_targets_count">%1$d chats selected</string>
     <string name="keyword_auto_reply_targets_select">Select chats</string>
     <string name="xfeng_module_menu_entry">XiaoFeng</string>
@@ -4592,7 +4592,7 @@
     <string name="at_reply_name_exclude_mode_contains">Partial</string>
     <string name="at_reply_name_exclude_mode_hint">The highlighted one is active: Partial skips any message containing the word; Exact skips only when the whole message matches</string>
     <string name="at_reply_auto_add_title">Auto-add new groups</string>
-    <string name="at_reply_auto_add_description">When you join a new group, add it to the target list automatically. Has no effect while the list is empty (all groups).</string>
+    <string name="at_reply_auto_add_description">Automatically add new groups you join to the target whitelist. Off by default.</string>
     <string name="at_reply_switch_title">Enable mention reply</string>
     <string name="at_reply_switch_description">Reply automatically when mentioned; turn off to stop responding entirely</string>
 
@@ -4603,7 +4603,7 @@
     <string name="at_reply_group_switch_title">Enabled in this group</string>
     <string name="at_reply_group_switch_description">Only affects this group; the master switch above must stay on</string>
     <string name="at_reply_targets_title">Groups</string>
-    <string name="at_reply_targets_all">All group chats</string>
+    <string name="at_reply_targets_all">No groups selected (disabled)</string>
     <string name="at_reply_targets_count">%1$d group chats</string>
     <string name="at_reply_select_title">Select groups</string>
     <string name="at_reply_delay_title">Reply delay</string>
@@ -4623,7 +4623,7 @@
     <string name="at_reply_persona_follow_ai">Follow the AI chat persona</string>
 
     <string name="group_welcome_targets_title">Groups</string>
-    <string name="group_welcome_targets_all">All group chats</string>
+    <string name="group_welcome_targets_all">No groups selected (disabled)</string>
     <string name="group_welcome_targets_count">%1$d group chats</string>
     <string name="group_welcome_select_title">Select groups</string>
     <string name="group_welcome_emojis_title">Welcome stickers</string>
