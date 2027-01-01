@@ -1076,8 +1076,8 @@ private class MessageBodyFormatter(
     /** Removes every markup tag (including custom links and inline images) and collapses spaces. */
     private fun plainText(raw: String): String {
         val xml = if (raw.startsWith("&lt;")) unescapeXml(raw) else raw
-        return unescapeXml(xml.replace(Regex("<[^>]*>"), " "))
-            .replace(Regex("\\s+"), " ")
+        return unescapeXml(xml.replace(MARKUP_TAG_REGEX, " "))
+            .replace(COLLAPSE_SPACE_REGEX, " ")
             .trim()
     }
 
@@ -1154,6 +1154,10 @@ private const val WEEKLY_REPORT_DAYS = 7L
 private const val RECENT_JOIN_DAYS = 7L
 
 /** The join notice XML lists every joiner under a "names" link. */
+private val MARKUP_TAG_REGEX = Regex("<[^>]*>")
+
+private val COLLAPSE_SPACE_REGEX = Regex("\\s+")
+
 private val JOIN_NAMES_LINK =
     Regex("""<link\s+name=["']names["'][^>]*>.*?</link>""", RegexOption.DOT_MATCHES_ALL)
 

@@ -83,6 +83,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     /** 会话最近有消息时不冒泡, 避免打断正在进行的聊天。 */
     private const val MAX_REPLY_CHARS = 200
     private const val MAX_DEDUP_KEYS = 256
+    private const val SELF_NAMES_CACHE_TTL_MS = 60_000L
+    private const val SELF_NAMES_CACHE_MAX = 128
 
     private const val KEY_ENABLED = "ai_chat_enabled"
     private const val KEY_TARGETS = "ai_chat_targets"
@@ -172,6 +174,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private val generations = ConcurrentHashMap<String, Int>()
     private val lastReplyAt = ConcurrentHashMap<String, Long>()
     private val dedupKeys = ConcurrentHashMap<String, Long>()
+    private val selfNamesCache = ConcurrentHashMap<String, Pair<Long, List<String>>>()
+    private val mentionRegexCache = ConcurrentHashMap<String, Regex>()
 
     override fun onEnable() {
         if (!scope.isActive) scope = newScope()
@@ -191,6 +195,8 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         dedupKeys.clear()
         lastReplyAt.clear()
         generations.clear()
+        selfNamesCache.clear()
+        mentionRegexCache.clear()
         scope.cancel()
         scope = newScope()
     }
@@ -313,20 +319,40 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         }
     }
 
-    /** 群里可能指向「我」的名字: 群昵称 + 微信昵称。 */
-    private fun selfNames(talker: String): List<String> = buildList {
-        runCatching { WeDatabaseApi.getGroupMemberDisplayName(talker, WeApi.selfWxId) }
-            .getOrDefault("")
-            .takeIf { it.isNotBlank() }
-            ?.let(::add)
-        runCatching { WeDatabaseApi.getDisplayName(WeApi.selfWxId) }
-            .getOrDefault("")
-            .takeIf { it.isNotBlank() }
-            ?.let(::add)
+    /**
+     * 群里可能指向「我」的名字: 群昵称 + 微信昵称。
+     * 群昵称极少变动, 按群短 TTL 缓存避免开启「昵称回复」时每条群消息都查两次数据库。
+     */
+    private fun selfNames(talker: String): List<String> {
+        val now = System.currentTimeMillis()
+        selfNamesCache[talker]?.let { (cachedAt, names) ->
+            if (now - cachedAt < SELF_NAMES_CACHE_TTL_MS) return names
+        }
+        return synchronized(selfNamesCache) {
+            val cached = selfNamesCache[talker]
+            if (cached != null && now - cached.first < SELF_NAMES_CACHE_TTL_MS) {
+                cached.second
+            } else {
+                val names = buildList {
+                    runCatching { WeDatabaseApi.getGroupMemberDisplayName(talker, WeApi.selfWxId) }
+                        .getOrDefault("")
+                        .takeIf { it.isNotBlank() }
+                        ?.let(::add)
+                    runCatching { WeDatabaseApi.getDisplayName(WeApi.selfWxId) }
+                        .getOrDefault("")
+                        .takeIf { it.isNotBlank() }
+                        ?.let(::add)
+                }
+                if (selfNamesCache.size >= SELF_NAMES_CACHE_MAX) selfNamesCache.clear()
+                selfNamesCache[talker] = System.currentTimeMillis() to names
+                names
+            }
+        }
     }
 
     /** 「@昵称」必须在此处结束, 否则 @辅助小王 会被当成 @辅助。 */
-    private fun mentionPattern(name: String) = Regex("@${Regex.escape(name)}(?![\\p{L}\\p{N}_])")
+    private fun mentionPattern(name: String): Regex =
+        mentionRegexCache.getOrPut(name) { Regex("@${Regex.escape(name)}(?![\\p{L}\\p{N}_])") }
 
     /** 插入时的 ContentValues 没有自增 msgId 时, 按会话 + 时间查回这条消息。 */
     private fun resolveMsgId(talker: String, createTime: Long): Long = runCatching {

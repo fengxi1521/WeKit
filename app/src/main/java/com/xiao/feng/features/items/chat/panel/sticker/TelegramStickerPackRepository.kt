@@ -54,6 +54,8 @@ data class TelegramStickerImportResult(
 
 object TelegramStickerPackRepository {
     private const val TAG = "TelegramStickerImport"
+    private val PATH_SEGMENT_INVALID_CHARS = Regex("[^A-Za-z0-9_-]")
+    private val TELEGRAM_API_URL_REGEX = Regex("https://api\\.telegram\\.org/\\S+")
     private val stickerSetLinkRegex = Regex(
         """^(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/(?:addstickers|addemoji)/([A-Za-z0-9_]{1,64})(?:[/?#].*)?$""",
         RegexOption.IGNORE_CASE,
@@ -417,10 +419,10 @@ object TelegramStickerPackRepository {
     }
 
     private fun safePathSegment(value: String): String =
-        value.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "sticker_set" }.take(96)
+        value.replace(PATH_SEGMENT_INVALID_CHARS, "_").ifBlank { "sticker_set" }.take(96)
 
     private fun Throwable.userMessage(): String = message
-        ?.replace(Regex("https://api\\.telegram\\.org/\\S+"), "Telegram API")
+        ?.replace(TELEGRAM_API_URL_REGEX, "Telegram API")
         ?.take(240)
         ?: javaClass.simpleName
 }
