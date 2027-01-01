@@ -1,11 +1,9 @@
 package com.xiao.feng.features.items.chat.ai
 
-import android.content.ContentValues
 import androidx.activity.ComponentActivity
 import com.xiao.feng.R
 import com.xiao.feng.data.KvStore
 import com.xiao.feng.data.KvStore.prefOption
-import com.xiao.feng.features.api.core.WeDatabaseListenerApi
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.utils.TargetProcess
@@ -20,7 +18,7 @@ import kotlinx.serialization.Serializable
  * 与「艾特回复」「引用回复」共用 API 配置、人设、生效群聊; 已经 @ 我的消息交给
  * 「艾特回复」, 两者不会回同一条消息。
  */
-object NameReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
+object NameReply : ClickableFeature() {
 
     override val technicalId = "昵称回复"
     override val nameRes = R.string.feature_name_reply_name
@@ -90,15 +88,12 @@ object NameReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     }
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        ReplyInsertCoordinator.acquire(ReplyTrigger.NAME)
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        ReplyInsertCoordinator.release(ReplyTrigger.NAME)
     }
-
-    override fun onInsert(table: String, values: ContentValues) =
-        AtReply.handleInsertFor(ReplyTrigger.NAME, table, values)
 
     override fun onClick(context: ComponentActivity) = showNameReplyDialog(context)
 }

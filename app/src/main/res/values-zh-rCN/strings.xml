@@ -287,9 +287,6 @@
     <string name="protection_guard_log_reduction_summary">日志文件只保留告警与错误，普通信息仍输出到 logcat 但不落盘</string>
     <string name="protection_guard_diagnostic_title">诊断模式</string>
     <string name="protection_guard_diagnostic_summary">临时恢复完整日志，同时覆盖日志降噪与运行痕迹清理，仅在排查问题时打开</string>
-    <string name="protection_guard_hook_section">消息钩子</string>
-    <string name="protection_guard_hook_convergence_title">钩子收敛</string>
-    <string name="protection_guard_hook_convergence_summary">同一条消息入库只分发一次，并跳过每条消息的诊断日志；偶发漏检概率会略微上升</string>
     <string name="protection_guard_trace_section">运行痕迹</string>
     <string name="protection_guard_trace_cleanup_title">运行痕迹清理</string>
     <string name="protection_guard_trace_cleanup_summary">不在微信数据目录里保留任何运行日志，打开时立即删除已有日志文件</string>

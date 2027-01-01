@@ -337,9 +337,7 @@ private fun VoicePanelContent(
     var recentMostUsed by remember { mutableStateOf(PanelSettings.voiceRecentSortMode == 1) }
     var localPackSortMode by remember { mutableStateOf(PanelSettings.voicePackSortMode) }
     var localItemSortMode by remember { mutableStateOf(PanelSettings.voiceItemSortMode) }
-    var reorderTarget by remember { mutableStateOf<VoiceReorderTarget?>(null) }
-    var reorderPackId by remember { mutableStateOf<String?>(null) }
-    var reorderKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    val reorderDraft = remember { ReorderDraftState<VoiceReorderTarget>() }
     var batchMode by remember { mutableStateOf(false) }
     var selectedDownloadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var onlineSaveProgress by remember { mutableStateOf<PanelSaveProgress?>(null) }
@@ -1018,9 +1016,7 @@ private fun VoicePanelContent(
     }
 
     fun cancelReorder() {
-        reorderTarget = null
-        reorderPackId = null
-        reorderKeys = emptyList()
+        reorderDraft.cancel()
     }
 
     fun changeLocalSortMode(target: VoiceReorderTarget, mode: LocalSortMode) {
@@ -1049,26 +1045,20 @@ private fun VoicePanelContent(
     fun startReorder(target: VoiceReorderTarget) {
         when (target) {
             VoiceReorderTarget.PACKS -> {
-                if (editableLocalPacks.isEmpty()) return
-                reorderPackId = null
-                reorderKeys = editableLocalPacks.map(VoicePack::id)
+                reorderDraft.begin(target, editableLocalPacks.map(VoicePack::id))
             }
 
             VoiceReorderTarget.ITEMS -> {
                 val pack = selectedLocal ?: return
-                val paths = pack.items.mapNotNull(VoiceItem::localPath)
-                if (paths.isEmpty()) return
-                reorderPackId = pack.id
-                reorderKeys = paths
+                reorderDraft.begin(target, pack.items.mapNotNull(VoiceItem::localPath), pack.id)
             }
         }
-        reorderTarget = target
     }
 
     fun saveReorder() {
-        val target = reorderTarget ?: return
-        val requested = reorderKeys
-        val packId = reorderPackId
+        val target = reorderDraft.target ?: return
+        val requested = reorderDraft.keys
+        val packId = reorderDraft.packId
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (target) {
@@ -1087,7 +1077,7 @@ private fun VoicePanelContent(
         }
     }
 
-    val panelActions = if (reorderTarget != null) {
+    val panelActions = if (reorderDraft.isReordering) {
         panelReorderActions(::cancelReorder, ::saveReorder)
     } else if (batchMode) {
         panelMultiSelectActions(
@@ -1245,7 +1235,7 @@ private fun VoicePanelContent(
         else -> emptyList()
     }
     val actionSearch = when {
-        reorderTarget != null || batchMode -> null
+        reorderDraft.isReordering || batchMode -> null
 
         destination == VoiceDestination.LOCAL -> PanelActionSearch(
             expanded = localPackFilterExpanded,
@@ -1285,12 +1275,12 @@ private fun VoicePanelContent(
             actionSearch = actionSearch,
             wrapActions = wrapActions,
             onSelect = {
-                if (reorderTarget == null) destination = it
+                if (!reorderDraft.isReordering) destination = it
             },
             onDismiss = onDismiss,
             onBack = {
                 when {
-                    reorderTarget != null -> cancelReorder()
+                    reorderDraft.isReordering -> cancelReorder()
 
                     batchMode -> {
                         batchMode = false
@@ -1344,19 +1334,19 @@ private fun VoicePanelContent(
             }) else null,
         ) {
             CompositionLocalProvider(LocalVoiceDurationOverrides provides resolvedDurations) {
-                when (reorderTarget) {
+                when (reorderDraft.target) {
                     VoiceReorderTarget.PACKS -> VoicePackReorderContent(
-                        packs = reorderKeys.mapNotNull { key ->
+                        packs = reorderDraft.keys.mapNotNull { key ->
                             editableLocalPacks.firstOrNull { it.id == key }
                         },
-                        onMove = { from, to -> reorderKeys = reorderKeys.moveItem(from, to) },
+                        onMove = { from, to -> reorderDraft.move(from, to) },
                     )
 
                     VoiceReorderTarget.ITEMS -> VoiceItemReorderContent(
-                        voices = reorderKeys.mapNotNull { key ->
+                        voices = reorderDraft.keys.mapNotNull { key ->
                             selectedLocal?.items?.firstOrNull { it.localPath == key }
                         },
-                        onMove = { from, to -> reorderKeys = reorderKeys.moveItem(from, to) },
+                        onMove = { from, to -> reorderDraft.move(from, to) },
                     )
 
                     null -> when (destination) {

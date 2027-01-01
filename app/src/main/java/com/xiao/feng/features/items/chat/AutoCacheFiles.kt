@@ -61,11 +61,13 @@ object AutoCacheFiles : ClickableFeature(),
 
     override fun onEnable() {
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("message"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         scope.cancel()
         handledSvrIds.clear()
     }

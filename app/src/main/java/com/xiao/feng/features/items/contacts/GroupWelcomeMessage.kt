@@ -85,12 +85,12 @@ object GroupWelcomeMessage : ClickableFeature(),
     override fun onEnable() {
         if (!scope.coroutineContext[Job]!!.isActive) scope = newScope()
         WeContactPrefsScreenApi.addProvider(this)
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("chatroom"))
     }
 
     override fun onDisable() {
         WeContactPrefsScreenApi.removeProvider(this)
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         scope.cancel()
         synchronized(dedupKeys) { dedupKeys.clear() }
     }

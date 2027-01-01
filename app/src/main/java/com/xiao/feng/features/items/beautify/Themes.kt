@@ -70,6 +70,7 @@ import com.tencent.mm.ui.conversation.MainUI
 import dev.ujhhgtg.reflekt.reflekt
 import dev.ujhhgtg.reflekt.utils.Modifiers
 import dev.ujhhgtg.reflekt.utils.toClass
+import dev.ujhhgtg.reflekt.utils.toClassOrNull
 import com.xiao.feng.R
 import com.xiao.feng.activity.theme.ThemeStudioSettingsActivity
 import com.xiao.feng.i18n.LocalXiaoFengLocalizedContext
@@ -2827,9 +2828,11 @@ object Themes : ClickableFeature(), IResolveDex {
                 viewGroup.post { h8Case4(viewGroup) }
             }
 
-        // C0977lv 21/22/23 —— 新版设置页（cherrywechat 以 versionCode >= 2980 作为开关）
-        if (HostInfo.versionCode < 2980) return
-        "com.tencent.mm.plugin.setting.ui.setting_new.base.BaseSettingPrefUI".toClass().reflekt()
+        // C0977lv 21/22/23 —— 新版设置页（存在 BaseSettingPrefUI 类时启用）
+        val baseSettingPrefUiClass =
+            "com.tencent.mm.plugin.setting.ui.setting_new.base.BaseSettingPrefUI".toClassOrNull()
+                ?: return
+        baseSettingPrefUiClass.reflekt()
             .firstMethod { name = "onCreate" }.hookAfter {
                 val activity = thisObject as? Activity ?: return@hookAfter
                 val decor = activity.window?.decorView as? ViewGroup ?: return@hookAfter

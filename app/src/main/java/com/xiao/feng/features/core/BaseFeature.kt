@@ -44,6 +44,14 @@ abstract class BaseFeature {
     fun localizedDescription(context: Context): String =
         descriptionRes?.let(context::getString).orEmpty()
 
+    /**
+     * Migrates legacy persisted preferences once at startup.
+     *
+     * Runs after persisted switches have loaded and before [startup], so migrated values are
+     * already applied even when the feature itself is disabled and will not be started.
+     */
+    open fun migrateLegacyPreferences() {}
+
     open fun startup() {
         error("You shouldn't inherit BaseFeature")
     }

@@ -287,9 +287,6 @@
     <string name="protection_guard_log_reduction_summary">日誌檔只保留警告與錯誤，一般訊息仍輸出到 logcat 但不寫入檔案</string>
     <string name="protection_guard_diagnostic_title">診斷模式</string>
     <string name="protection_guard_diagnostic_summary">暫時恢復完整日誌，同時覆蓋日誌降噪與執行痕跡清理，僅在排查問題時開啟</string>
-    <string name="protection_guard_hook_section">訊息鉤子</string>
-    <string name="protection_guard_hook_convergence_title">鉤子收斂</string>
-    <string name="protection_guard_hook_convergence_summary">同一條訊息入庫只分發一次，並跳過每條訊息的診斷日誌；偶發漏檢機率會略微上升</string>
     <string name="protection_guard_trace_section">執行痕跡</string>
     <string name="protection_guard_trace_cleanup_title">執行痕跡清理</string>
     <string name="protection_guard_trace_cleanup_summary">不在微信資料目錄裡保留任何執行日誌，開啟時立即刪除既有日誌檔</string>

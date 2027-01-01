@@ -1750,19 +1750,12 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
     }
 
     private fun findActivityResultMethod(activity: Activity): Method {
-        var clazz: Class<*>? = activity.javaClass
-        while (clazz != null) {
-            runCatching {
-                return clazz.getDeclaredMethod(
-                    "onActivityResult",
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Intent::class.java
-                ).apply { isAccessible = true }
-            }
-            clazz = clazz.superclass
-        }
-        error("onActivityResult not found in ${activity.javaClass.name}")
+        return activity.javaClass.reflekt().firstMethodOrNull {
+            name = "onActivityResult"
+            parameters(Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Intent::class.java)
+            superclass()
+        }?.self?.apply { isAccessible = true }
+            ?: error("onActivityResult not found in ${activity.javaClass.name}")
     }
 
     fun openAlbumForMomentPublish(context: Context, text: String, maxSelectCount: Int, queryMediaType: Int) {

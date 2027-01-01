@@ -175,7 +175,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     override fun onEnable() {
         if (!scope.isActive) scope = newScope()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
         // 输入栏菜单和主动冒泡只属于有 UI 的主进程; :push 里只需要消息入库监听。
         if (TargetProcesses.isInMain) {
             WeChatInputBarMenuApi.addProvider(menuProvider)
@@ -184,7 +184,7 @@ object AiChat : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         WeChatInputBarMenuApi.removeProvider(menuProvider)
         bubbleJob?.cancel()
         bubbleJob = null

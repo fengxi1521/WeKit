@@ -49,11 +49,11 @@ object AutoCacheImages : ClickableFeature(), WeDatabaseListenerApi.IInsertListen
     private var blacklist by KvStore.prefOption("autocache_images_blacklist", emptySet())
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
     }
 
     override fun onInsert(table: String, values: ContentValues) {

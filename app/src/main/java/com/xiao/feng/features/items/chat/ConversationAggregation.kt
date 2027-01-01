@@ -61,7 +61,42 @@ import com.xiao.feng.features.api.core.WeDatabaseListenerApi
 import com.xiao.feng.features.api.ui.WeStartActivityApi
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
-import com.xiao.feng.features.items.chat.ConversationAggregation.syncFoldersToDatabase
+import com.xiao.feng.features.items.chat.ConversationAggregationIntent.applyFolderContainerIntent
+import com.xiao.feng.features.items.chat.ConversationAggregationIntent.isFolderId
+import com.xiao.feng.features.items.chat.ConversationAggregationIntent.newFolderId
+import com.xiao.feng.features.items.chat.ConversationAggregationIntent.readFolderIdFromIntent
+import com.xiao.feng.features.items.chat.ConversationAggregationMembers.folderAncestors
+import com.xiao.feng.features.items.chat.ConversationAggregationMembers.reverseMemberIndex
+import com.xiao.feng.features.items.chat.ConversationAggregationSql.ContactTable
+import com.xiao.feng.features.items.chat.ConversationAggregationSql.ConversationTable
+import com.xiao.feng.features.items.chat.ConversationAggregationSql.FLAG_HIGH_MASK
+import com.xiao.feng.features.items.chat.ConversationAggregationSql.FLAG_TIME_MASK
+import com.xiao.feng.features.items.chat.ConversationAggregationSql.WeChatFolderPlaceholder
+import com.xiao.feng.features.items.chat.ConversationAggregationSql.rewriteContainerSql
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.bindMembers
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.clearStaleFolderMappings
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.deleteEmptyPlaceholderRows
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.deleteStoredFolders
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.ensureFolderConversationRow
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.ensureFolderMembersBound
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.ensureManualMemberRows
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.findVanishedGroups
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.hasBoundRows
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.queryAutoFolderMembers
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.readCurrentMemberOwners
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.readExistingAvatarRows
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.readFolderContactNames
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.readFolderRowPinHigh
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.readStoredFolderIds
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.readStoredFolderRows
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.reanchorFolderMembers
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.tableColumns
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.unbindMembers
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.writeFolderAvatar
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.writeFolderContact
+import com.xiao.feng.features.items.chat.ConversationAggregationStore.writeFolderSummaryRow
+import com.xiao.feng.features.items.chat.ConversationAggregationSummary.FolderSummary
+import com.xiao.feng.features.items.chat.ConversationAggregationSummary.readFolderSummaries
 import com.xiao.feng.features.items.contacts.CustomLocalFriendAvatars
 import com.xiao.feng.i18n.LocalXiaoFengLocalizedContext
 import com.xiao.feng.ui.content.AlertDialogContent
@@ -121,18 +156,6 @@ object ConversationAggregation : ClickableFeature(),
     // Order pushes our item to the end of the container's context menu (its own items use 0).
     private const val REMOVE_FROM_FOLDER_MENU_ORDER = 1000
 
-    // rconversation.flag packing (see WeChat xg3.b.c): high 8 bits = pin / move-up state
-    // owned by WeChat (setPlacedTop / unSetPlacedTop), low 56 bits = conversationTime.
-    private const val FLAG_TIME_MASK = 0x00FFFFFFFFFFFFFFL
-    private const val FLAG_HIGH_MASK = FLAG_TIME_MASK.inv()
-
-    // attrflag bit the conversation box uses to mark "has muted unread" so the homepage
-    // badge renders a small dot instead of a number (WeChat w3.b / s2 require this bit set
-    // alongside unReadMuteCount > 0 when unReadCount == 0).
-    private const val ATTR_FLAG_MUTE_BIT = 2097152
-
-
-    private const val CONTAINER_UI_NAME = "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI"
     private val methodConversationStorageQueryByParent by dexMethod()
 
     // SelectConversationUI#doClickUser(username) — the single entry point for all conversation
@@ -211,7 +234,6 @@ object ConversationAggregation : ClickableFeature(),
 
     @Volatile
     private var lastReloadNotifiedAt = 0L
-    private const val SQLITE_BIND_CHUNK_SIZE = 900
     private val pendingRefreshMembers = ConcurrentHashMap.newKeySet<String>()
     private val pendingRefreshLock = Any()
     private val refreshAllFolders = AtomicBoolean(false)
@@ -237,7 +259,10 @@ object ConversationAggregation : ClickableFeature(),
     override fun onEnable() {
         autoMembersCache.clear()
         loadFolders()
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf(ConversationTable.NAME))
+        WeDatabaseListenerApi.addUpdateListener(this, setOf(ConversationTable.NAME))
+        WeDatabaseListenerApi.addDeleteListener(this, setOf(ContactTable.NAME, "chatroom"))
+        WeDatabaseListenerApi.addQueryListener(this)
         WeStartActivityApi.addListener(this)
 
         startRefreshThread()
@@ -269,7 +294,10 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
+        WeDatabaseListenerApi.removeDeleteListener(this)
+        WeDatabaseListenerApi.removeQueryListener(this)
         WeStartActivityApi.removeListener(this)
         CustomLocalFriendAvatars.fallbackUsernameProvider = null
         stopRefreshThread()
@@ -379,14 +407,7 @@ object ConversationAggregation : ClickableFeature(),
      * Invalid entries (wrong id prefix or blank name) are skipped. Returns applied/skipped counts.
      */
     suspend fun restoreFolderBackup(folders: List<ChatFolder>): Pair<Int, Int> {
-        val valid = folders.filter { isFolderId(it.id) && it.name.isNotBlank() }
-        // 备份里的子归拢引用可能指向不存在的归拢或自己, 直接丢掉, 剩下的嵌套关系保留。
-        val knownIds = valid.mapTo(hashSetOf()) { it.id }
-        val sanitized = valid.map { folder ->
-            folder.copy(
-                members = folder.members.filter { !isFolderId(it) || (it != folder.id && it in knownIds) }
-            )
-        }
+        val sanitized = ConversationAggregationMembers.sanitizeRestoredFolders(folders)
         if (sanitized.isNotEmpty()) {
             try {
                 XiaoFengDatabase.instance.conversationCollectionDao().importFolders(sanitized)
@@ -395,7 +416,7 @@ object ConversationAggregation : ClickableFeature(),
             }
             syncFoldersToDatabase()
         }
-        return valid.size to (folders.size - valid.size)
+        return sanitized.size to (folders.size - sanitized.size)
     }
 
     /**
@@ -479,15 +500,6 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     private fun isFolderRowPinned(folderId: String): Boolean = readFolderRowPinHigh(folderId) != 0L
-
-    private fun readFolderRowPinHigh(folderId: String): Long =
-        WeDatabaseApi.rawQuery(
-            "SELECT ${ConversationTable.FLAG} FROM ${ConversationTable.NAME} " +
-                    "WHERE ${ConversationTable.USERNAME}=? LIMIT 1",
-            arrayOf(folderId)
-        ).use { cursor ->
-            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) and FLAG_HIGH_MASK else 0L
-        }
 
     /**
      * 在父归拢里置顶/取消置顶子归拢。复用微信自己的 setPlacedTop: 它只改 rconversation.flag
@@ -702,27 +714,6 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     /**
-     * Restores [ConversationTable.PARENT_REF] = [folderId] for any member whose row was
-     * replaced by WeChat's own conversation update without a parentRef. Only rows where
-     * parentRef is currently NULL or '' are touched — rows already mapped to this folder
-     * (or to another folder) are left unchanged.
-     */
-    private fun reanchorFolderMembers(folderId: String, members: List<String>) {
-        if (members.isEmpty()) return
-        members.chunked(SQLITE_BIND_CHUNK_SIZE - 1).forEach { chunk ->
-            WeDatabaseApi.execStatement(
-                """
-                UPDATE ${ConversationTable.NAME}
-                SET ${ConversationTable.PARENT_REF}=?
-                WHERE ${ConversationTable.USERNAME} IN (${placeholders(chunk.size)})
-                  AND (${ConversationTable.PARENT_REF} IS NULL OR ${ConversationTable.PARENT_REF}='')
-                """.trimIndent(),
-                arrayOf(folderId, *chunk.toTypedArray())
-            )
-        }
-    }
-
-    /**
      * Re-binds a folder's members right before its container opens.
      *
      * WeChat rewrites conversation rows on incoming messages — while the app is in the background
@@ -745,37 +736,13 @@ object ConversationAggregation : ClickableFeature(),
                 // 还不存在的归拢行会被 UPDATE 自然跳过。
                 val members = getFolderMembers(folder).distinct()
                 if (members.isEmpty()) return@withQueryRewriteSuppressed
-                WeDatabaseApi.transaction {
-                    ensureManualMemberRows(listOf(folder), members)
-                    members.chunked(SQLITE_BIND_CHUNK_SIZE - 1).forEach { chunk ->
-                        WeDatabaseApi.execStatement(
-                            """
-                            UPDATE ${ConversationTable.NAME}
-                            SET ${ConversationTable.PARENT_REF}=?
-                            WHERE ${ConversationTable.USERNAME} IN (${placeholders(chunk.size)})
-                              AND (${ConversationTable.PARENT_REF} IS NULL OR ${ConversationTable.PARENT_REF}=''
-                                   OR ${ConversationTable.PARENT_REF}=? OR ${ConversationTable.PARENT_REF}=?)
-                            """.trimIndent(),
-                            arrayOf(
-                                folderId, *chunk.toTypedArray(),
-                                WeChatFolderPlaceholder.CONVERSATION_BOX,
-                                WeChatFolderPlaceholder.MESSAGE_FOLD,
-                            )
-                        )
-                    }
-                }
+                ensureFolderMembersBound(folder, members)
                 WeLogger.i(TAG, "re-bound ${members.size} rows of folder $folderId before opening it")
             }
         }.onFailure {
             WeLogger.w(TAG, "failed to re-bind folder $folderId before opening", it)
         }
     }
-
-    private fun hasBoundRows(folderId: String): Boolean =
-        WeDatabaseApi.rawQuery(
-            "SELECT 1 FROM ${ConversationTable.NAME} WHERE ${ConversationTable.PARENT_REF}=? LIMIT 1",
-            arrayOf(folderId)
-        ).use { it.moveToFirst() }
 
     private fun startRefreshThread() {
         // 重复进入时先结束旧线程, 避免异常重入后遗留后台线程持续跑查询。
@@ -805,10 +772,12 @@ object ConversationAggregation : ClickableFeature(),
 
     override fun onStartActivity(param: HookParam, intent: Intent) {
         val folderId = readFolderIdFromIntent(intent) ?: return
-        val componentName = intent.component?.className
-        if (componentName != CONTAINER_UI_NAME) {
+        if (!ConversationAggregationIntent.isContainerIntent(intent)) {
             activeFolderId = folderId
-            intent.setClassName(param.thisObject as? Context ?: return, CONTAINER_UI_NAME)
+            intent.setClassName(
+                param.thisObject as Context,
+                ConversationAggregationIntent.CONTAINER_UI_NAME,
+            )
         }
         ensureFolderRowsBound(folderId)
         applyFolderContainerIntent(intent, folderId)
@@ -1295,17 +1264,7 @@ object ConversationAggregation : ClickableFeature(),
 
     private fun launchFolderContainer(source: Any?, folderId: String) {
         val context = source as? Context ?: return
-        val intent = Intent().apply {
-            setClassName(context, CONTAINER_UI_NAME)
-            applyFolderContainerIntent(this, folderId)
-        }
-        context.startActivity(intent)
-    }
-
-    private fun applyFolderContainerIntent(intent: Intent, folderId: String) {
-        intent.putExtra(WeChatIntentExtra.CONTACT_USER, folderId)
-        intent.putExtra(WeChatIntentExtra.CONTACT_CHAT_ROOM_ID, folderId)
-        intent.putExtra(WeChatIntentExtra.ROOM_NAME, folderId)
+        context.startActivity(ConversationAggregationIntent.createContainerIntent(context, folderId))
     }
 
     private fun configureFolderActivity(activity: BaseConversationUI) {
@@ -1394,7 +1353,11 @@ object ConversationAggregation : ClickableFeature(),
                 // 已经退出/解散的群在 rcontact 里已经没有记录, 手动归拢的成员列表却还留着它
                 // (删除监听可能被宿主的其它写法绕过), 这里再兜一层, 避免归拢里留下打不开的空会话。
                 val vanishedGroups = findVanishedGroups(folders)
-                val desiredMembers = resolveOwnedMembers(folders, vanishedGroups)
+                val desiredMembers = ConversationAggregationMembers.resolveOwnedMembers(
+                    folders,
+                    ::resolveFolderMembers,
+                    vanishedGroups,
+                )
                 val resolvedAt = SystemClock.elapsedRealtime()
                 val desiredOwners = reverseMemberIndex(desiredMembers)
                 val currentOwners = readCurrentMemberOwners()
@@ -1508,184 +1471,11 @@ object ConversationAggregation : ClickableFeature(),
         }
     }
 
-    /**
-     * 手动归拢成员里已经退出 (或被踢、群解散) 的群: 这些群在 rcontact 里已经没有记录。
-     * 只要成员已经不在群里, 就不该再在归拢里占一行。
-     */
-    private fun findVanishedGroups(folders: List<ChatFolder>): Set<String> {
-        val rooms = folders.asSequence()
-            .filter { it.type == FolderType.MANUAL }
-            .flatMap { it.members.asSequence() }
-            .filter { it.endsWith("@chatroom") }
-            .distinct()
-            .toList()
-        if (rooms.isEmpty() || !WeDatabaseApi.isReady) return emptySet()
-        val alive = linkedSetOf<String>()
-        rooms.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-            val checked = runCatching {
-                queryUsernames(
-                    "SELECT ${ContactTable.USERNAME} FROM ${ContactTable.NAME} " +
-                            "WHERE ${ContactTable.USERNAME} IN (${placeholders(chunk.size)})",
-                    *chunk.toTypedArray()
-                )
-            }.onFailure { WeLogger.w(TAG, "failed to check vanished groups", it) }
-            // 查询失败时按"都还在"处理, 不能把成员列表一次性清空。
-            if (checked.isFailure) return emptySet()
-            alive += checked.getOrThrow()
-        }
-        return rooms.filterTo(linkedSetOf()) { it !in alive }
-    }
-
-    private fun resolveOwnedMembers(
-        folders: List<ChatFolder>,
-        vanishedGroups: Set<String> = emptySet(),
-    ): Map<String, List<String>> {
-        // 归拢套归拢: 父归拢的成员列表里可以直接放子归拢的虚拟会话 id, 子归拢行随后会和普通
-        // 成员一样绑定 parentRef, 于是父归拢的容器里就能看到并点进子归拢。
-        val knownFolderIds = folders.mapTo(hashSetOf()) { it.id }
-        val candidates = linkedMapOf<String, List<String>>()
-        val ownerByMember = linkedMapOf<String, String>()
-        folders.forEach { folder ->
-            val resolved = resolveFolderMembers(folder).filter { !isFolderId(it) || it in knownFolderIds }
-            val members = if (folder.type == FolderType.MANUAL) {
-                resolved.distinct().filterNot { it in vanishedGroups }
-            } else {
-                resolved.filterNot(::isFolderId)
-            }
-            candidates[folder.id] = members
-            members.forEach { ownerByMember[it] = folder.id }
-        }
-        return candidates.mapValues { (folderId, members) ->
-            members.filter { member ->
-                ownerByMember[member] == folderId && !isFolderNestingCycle(member, folderId, ownerByMember)
-            }
-        }
-    }
-
-    /** [member](子归拢) 是 [folderId] 或它的祖先时, 挂进 [folderId] 会形成环。 */
-    private fun isFolderNestingCycle(
-        member: String,
-        folderId: String,
-        ownerByMember: Map<String, String>,
-    ): Boolean {
-        var cursor: String? = folderId
-        val visited = linkedSetOf<String>()
-        while (cursor != null && visited.add(cursor)) {
-            if (cursor == member) return true
-            cursor = ownerByMember[cursor]
-        }
-        return false
-    }
-
     /** [folderId] 的所有祖先归拢 id, 用于把成员变化一路向上传播。 */
     private fun ancestorFolderIds(folderId: String): Set<String> {
         val result = linkedSetOf<String>()
         var cursor = folderByMember[folderId]
         while (cursor != null && result.add(cursor)) cursor = folderByMember[cursor]
-        return result
-    }
-
-    private fun reverseMemberIndex(byFolder: Map<String, List<String>>): Map<String, String> =
-        buildMap { byFolder.forEach { (folderId, members) -> members.forEach { put(it, folderId) } } }
-
-    private fun readCurrentMemberOwners(): Map<String, String> {
-        val result = linkedMapOf<String, String>()
-        WeDatabaseApi.rawQuery(
-            "SELECT ${ConversationTable.USERNAME}, ${ConversationTable.PARENT_REF} " +
-                    "FROM ${ConversationTable.NAME} WHERE ${ConversationTable.PARENT_REF} LIKE ?",
-            arrayOf("$FOLDER_PREFIX%")
-        ).use { cursor ->
-            while (cursor.moveToNext()) result[cursor.getString(0)] = cursor.getString(1)
-        }
-        return result
-    }
-
-    private fun readStoredFolderRows(): Map<String, StoredFolderRow> {
-        val result = linkedMapOf<String, StoredFolderRow>()
-        WeDatabaseApi.rawQuery(
-            "$storedFolderRowSelect WHERE ${ConversationTable.USERNAME} LIKE ?",
-            arrayOf("$FOLDER_PREFIX%")
-        ).use { cursor -> cursor.readStoredFolderRowsInto(result) }
-        return result
-    }
-
-    private fun readStoredFolderRows(folderIds: Collection<String>): Map<String, StoredFolderRow> {
-        if (folderIds.isEmpty()) return emptyMap()
-        val result = linkedMapOf<String, StoredFolderRow>()
-        folderIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { ids ->
-            WeDatabaseApi.rawQuery(
-                "$storedFolderRowSelect WHERE ${ConversationTable.USERNAME} IN (${placeholders(ids.size)})",
-                ids.toTypedArray()
-            ).use { cursor -> cursor.readStoredFolderRowsInto(result) }
-        }
-        return result
-    }
-
-    private fun android.database.Cursor.readStoredFolderRowsInto(result: MutableMap<String, StoredFolderRow>) {
-        while (moveToNext()) {
-            result[getStringOrEmpty(ConversationTable.USERNAME)] = StoredFolderRow(
-                flag = getLongOrZero(ConversationTable.FLAG),
-                attrFlag = getIntOrZero(ConversationTable.ATTR_FLAG),
-                summary = FolderSummary(
-                    digest = getStringOrEmpty(ConversationTable.DIGEST),
-                    digestUser = getStringOrEmpty(ConversationTable.DIGEST_USER),
-                    isSend = getIntOrZero(ConversationTable.IS_SEND),
-                    status = getIntOrZero(ConversationTable.STATUS),
-                    conversationTime = getLongOrZero(ConversationTable.CONVERSATION_TIME),
-                    unreadCount = getIntOrZero(ConversationTable.UNREAD_COUNT),
-                    unreadMuteCount = getIntOrZero(ConversationTable.UNREAD_MUTE_COUNT),
-                    content = getStringOrEmpty(ConversationTable.CONTENT),
-                    msgType = getStringOrEmpty(ConversationTable.MSG_TYPE),
-                    chatMode = getIntOrZero(ConversationTable.CHAT_MODE)
-                )
-            )
-        }
-    }
-
-    private val storedFolderRowSelect = """
-        SELECT ${ConversationTable.USERNAME}, ${ConversationTable.FLAG}, ${ConversationTable.DIGEST},
-               ${ConversationTable.DIGEST_USER}, ${ConversationTable.IS_SEND}, ${ConversationTable.STATUS},
-               ${ConversationTable.CONVERSATION_TIME}, ${ConversationTable.UNREAD_COUNT},
-               ${ConversationTable.UNREAD_MUTE_COUNT}, ${ConversationTable.CONTENT},
-               ${ConversationTable.MSG_TYPE}, ${ConversationTable.CHAT_MODE}, ${ConversationTable.ATTR_FLAG}
-        FROM ${ConversationTable.NAME}
-    """.trimIndent()
-
-    private fun readStoredFolderIds(): Set<String> {
-        val result = linkedSetOf<String>()
-        listOf(ConversationTable.NAME, ContactTable.NAME, "img_flag").forEach { table ->
-            WeDatabaseApi.rawQuery(
-                "SELECT username FROM $table WHERE username LIKE ?",
-                arrayOf("$FOLDER_PREFIX%")
-            ).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
-        }
-        return result
-    }
-
-    private fun readFolderContactNames(folderIds: Set<String>): Map<String, String> {
-        if (folderIds.isEmpty()) return emptyMap()
-        val result = linkedMapOf<String, String>()
-        folderIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { ids ->
-            WeDatabaseApi.rawQuery(
-                "SELECT ${ContactTable.USERNAME}, ${ContactTable.NICKNAME} FROM ${ContactTable.NAME} " +
-                        "WHERE ${ContactTable.USERNAME} IN (${placeholders(ids.size)})",
-                ids.toTypedArray()
-            ).use { cursor ->
-                while (cursor.moveToNext()) result[cursor.getString(0)] = cursor.getString(1) ?: ""
-            }
-        }
-        return result
-    }
-
-    private fun readExistingAvatarRows(folderIds: Set<String>): Set<String> {
-        if (folderIds.isEmpty()) return emptySet()
-        val result = linkedSetOf<String>()
-        folderIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { ids ->
-            WeDatabaseApi.rawQuery(
-                "SELECT username FROM img_flag WHERE username IN (${placeholders(ids.size)})",
-                ids.toTypedArray()
-            ).use { cursor -> while (cursor.moveToNext()) result += cursor.getString(0) }
-        }
         return result
     }
 
@@ -1708,338 +1498,6 @@ object ConversationAggregation : ClickableFeature(),
                 showToast(localizedChatString(R.string.logs_save_failed))
             }
         }
-    }
-
-    private fun clearStaleFolderMappings() {
-        listOf(FOLDER_PREFIX).forEach { prefix ->
-            WeDatabaseApi.execStatement(
-                """
-                DELETE FROM ${ConversationTable.NAME}
-                WHERE ${ConversationTable.PARENT_REF} LIKE ?
-                  AND ${ConversationTable.DIGEST}=''
-                  AND ${ConversationTable.CONTENT}=''
-                  AND ${ConversationTable.UNREAD_COUNT}=0
-                  AND ${ConversationTable.CONVERSATION_TIME}=0
-                  AND ${ConversationTable.FLAG}=0
-                  AND ${ConversationTable.MSG_TYPE}=''
-                  AND ${ConversationTable.STATUS}=0
-                  AND ${ConversationTable.IS_SEND}=0
-                """.trimIndent(),
-                arrayOf("$prefix%")
-            )
-            WeDatabaseApi.execStatement(
-                "UPDATE ${ConversationTable.NAME} SET ${ConversationTable.PARENT_REF}='' WHERE ${ConversationTable.PARENT_REF} LIKE ?",
-                arrayOf("$prefix%")
-            )
-            WeDatabaseApi.execStatement(
-                "DELETE FROM ${ConversationTable.NAME} WHERE ${ConversationTable.USERNAME} LIKE ?",
-                arrayOf("$prefix%")
-            )
-            WeDatabaseApi.execStatement(
-                "DELETE FROM ${ContactTable.NAME} WHERE ${ContactTable.USERNAME} LIKE ?",
-                arrayOf("$prefix%")
-            )
-            WeDatabaseApi.execStatement(
-                "DELETE FROM img_flag WHERE username LIKE ?",
-                arrayOf("$prefix%")
-            )
-        }
-    }
-
-    private fun placeholders(count: Int): String = List(count) { "?" }.joinToString(",")
-
-    private fun deleteEmptyPlaceholderRows(members: Collection<String>) {
-        members.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-            WeDatabaseApi.execStatement(
-                """
-                DELETE FROM ${ConversationTable.NAME}
-                WHERE ${ConversationTable.USERNAME} IN (${placeholders(chunk.size)})
-                  AND ${ConversationTable.PARENT_REF} LIKE ?
-                  AND ${ConversationTable.DIGEST}='' AND ${ConversationTable.CONTENT}=''
-                  AND ${ConversationTable.UNREAD_COUNT}=0 AND ${ConversationTable.CONVERSATION_TIME}=0
-                  AND ${ConversationTable.FLAG}=0 AND ${ConversationTable.MSG_TYPE}=''
-                  AND ${ConversationTable.STATUS}=0 AND ${ConversationTable.IS_SEND}=0
-                """.trimIndent(),
-                arrayOf(*chunk.toTypedArray(), "$FOLDER_PREFIX%")
-            )
-        }
-    }
-
-    private fun unbindMembers(members: Collection<String>) {
-        members.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-            WeDatabaseApi.execStatement(
-                "UPDATE ${ConversationTable.NAME} SET ${ConversationTable.PARENT_REF}='' " +
-                        "WHERE ${ConversationTable.USERNAME} IN (${placeholders(chunk.size)}) " +
-                        "AND ${ConversationTable.PARENT_REF} LIKE ?",
-                arrayOf(*chunk.toTypedArray(), "$FOLDER_PREFIX%")
-            )
-        }
-    }
-
-    private fun ensureManualMemberRows(folders: List<ChatFolder>, changedMembers: Collection<String>) {
-        val changed = changedMembers.toHashSet()
-        folders.filter { it.type == FolderType.MANUAL }.forEach { folder ->
-            folder.members.asSequence()
-                .filter { it in changed && !isFolderId(it) }
-                .distinct()
-                .chunked(SQLITE_BIND_CHUNK_SIZE / 2)
-                .forEach { chunk ->
-                    val values = chunk.joinToString(",") { "(?, ?, '', '', 0, 0, 0, 0, 0, 0, '', '', 0)" }
-                    val args: Array<Any> = chunk.flatMap { listOf<Any>(it, folder.id) }.toTypedArray()
-                    WeDatabaseApi.execStatement(
-                        """
-                        INSERT OR IGNORE INTO ${ConversationTable.NAME} (
-                            ${ConversationTable.USERNAME}, ${ConversationTable.PARENT_REF}, ${ConversationTable.DIGEST},
-                            ${ConversationTable.DIGEST_USER}, ${ConversationTable.IS_SEND}, ${ConversationTable.STATUS},
-                            ${ConversationTable.CONVERSATION_TIME}, ${ConversationTable.FLAG}, ${ConversationTable.UNREAD_COUNT},
-                            ${ConversationTable.UNREAD_MUTE_COUNT}, ${ConversationTable.CONTENT},
-                            ${ConversationTable.MSG_TYPE}, ${ConversationTable.CHAT_MODE}
-                        ) VALUES $values
-                        """.trimIndent(),
-                        args
-                    )
-                }
-        }
-    }
-
-    private fun bindMembers(bindings: Map<String, String>) {
-        bindings.entries.groupBy({ it.value }, { it.key }).forEach { (folderId, members) ->
-            members.chunked(SQLITE_BIND_CHUNK_SIZE - 1).forEach { chunk ->
-                WeDatabaseApi.execStatement(
-                    "UPDATE ${ConversationTable.NAME} SET ${ConversationTable.PARENT_REF}=? " +
-                            "WHERE ${ConversationTable.USERNAME} IN (${placeholders(chunk.size)})",
-                    arrayOf(folderId, *chunk.toTypedArray())
-                )
-            }
-        }
-    }
-
-    private fun deleteStoredFolders(folderIds: Set<String>) {
-        folderIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-            val where = "username IN (${placeholders(chunk.size)})"
-            listOf(ConversationTable.NAME, ContactTable.NAME, "img_flag").forEach { table ->
-                WeDatabaseApi.execStatement("DELETE FROM $table WHERE $where", chunk.toTypedArray())
-            }
-        }
-    }
-
-    private fun ensureFolderConversationRow(folder: ChatFolder) {
-        WeDatabaseApi.execStatement(
-            """
-            INSERT OR IGNORE INTO ${ConversationTable.NAME} (
-                ${ConversationTable.USERNAME}, ${ConversationTable.PARENT_REF}, ${ConversationTable.FLAG},
-                ${ConversationTable.CONVERSATION_TIME}, ${ConversationTable.DIGEST}, ${ConversationTable.CONTENT}
-            ) VALUES (?, '', ?, 0, '', '')
-            """.trimIndent(),
-            arrayOf(folder.id, folder.pinFlag and FLAG_HIGH_MASK)
-        )
-    }
-
-    private fun writeFolderContact(folder: ChatFolder) {
-        WeDatabaseApi.execStatement(
-            """
-            REPLACE INTO ${ContactTable.NAME} (
-                ${ContactTable.USERNAME}, ${ContactTable.NICKNAME}, ${ContactTable.TYPE}, ${ContactTable.VERIFY_FLAG}
-            ) VALUES (?, ?, 3, 0)
-            """.trimIndent(),
-            arrayOf(folder.id, folder.name)
-        )
-    }
-
-    private fun writeFolderAvatar(folderId: String) {
-        WeDatabaseApi.execStatement(
-            """
-            INSERT OR IGNORE INTO img_flag (username, imgflag, lastupdatetime, reserved1, reserved2)
-            VALUES (?, 3, ?, 0, ?)
-            """.trimIndent(),
-            arrayOf(folderId, System.currentTimeMillis() / 1000, "http://xfeng.local/avatar/$folderId")
-        )
-    }
-
-    /** Updates a materialized folder row while preserving WeChat's live pin bits. */
-    private fun writeFolderSummaryRow(folderId: String, summary: FolderSummary) {
-        WeDatabaseApi.execStatement(
-            """
-            UPDATE ${ConversationTable.NAME} SET
-                ${ConversationTable.DIGEST}=?, ${ConversationTable.DIGEST_USER}=?,
-                ${ConversationTable.IS_SEND}=?, ${ConversationTable.STATUS}=?,
-                ${ConversationTable.CONVERSATION_TIME}=?,
-                ${ConversationTable.FLAG}=(${ConversationTable.FLAG} & ?) | ?,
-                ${ConversationTable.UNREAD_COUNT}=?, ${ConversationTable.UNREAD_MUTE_COUNT}=?,
-                ${ConversationTable.CONTENT}=?, ${ConversationTable.MSG_TYPE}=?,
-                ${ConversationTable.CHAT_MODE}=?, ${ConversationTable.ATTR_FLAG}=?
-            WHERE ${ConversationTable.USERNAME}=?
-            """.trimIndent(),
-            arrayOf(
-                summary.digest,
-                summary.digestUser,
-                summary.isSend,
-                summary.status,
-                summary.conversationTime,
-                FLAG_HIGH_MASK,
-                summary.conversationTime and FLAG_TIME_MASK,
-                summary.unreadCount,
-                summary.unreadMuteCount,
-                summary.content,
-                summary.msgType,
-                summary.chatMode,
-                summary.attrFlag,
-                folderId
-            )
-        )
-    }
-
-    private fun readFolderSummaries(
-        byFolder: Map<String, List<String>>,
-        storedRows: Map<String, StoredFolderRow> = emptyMap()
-    ): Map<String, FolderSummary> {
-        // 子归拢的 id 也在成员列表里, 但它不是一个真实会话: 它的摘要由自己的成员汇总出来,
-        // 这里只统计真实会话, 稍后再把子归拢摘要合并进父归拢, 否则会重复计数。
-        val ownerByMember = reverseMemberIndex(byFolder.mapValues { (_, members) -> members.filterNot(::isFolderId) })
-        val states = byFolder.mapValuesTo(linkedMapOf()) { SummaryAccumulator() }
-        val members = ownerByMember.keys.toList()
-
-        members.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-            WeDatabaseApi.rawQuery(
-                """
-                SELECT r.${ConversationTable.USERNAME}, r.${ConversationTable.DIGEST},
-                       r.${ConversationTable.DIGEST_USER}, r.${ConversationTable.IS_SEND},
-                       r.${ConversationTable.STATUS}, r.${ConversationTable.CONVERSATION_TIME},
-                       r.${ConversationTable.UNREAD_COUNT}, r.${ConversationTable.CONTENT},
-                       r.${ConversationTable.MSG_TYPE}, r.${ConversationTable.CHAT_MODE},
-                       c.${ContactTable.TYPE}, c.${ContactTable.LV_BUFF},
-                       c.${ContactTable.CON_REMARK}, c.${ContactTable.NICKNAME}
-                FROM ${ConversationTable.NAME} r
-                LEFT JOIN ${ContactTable.NAME} c
-                  ON c.${ContactTable.USERNAME}=r.${ConversationTable.USERNAME}
-                WHERE r.${ConversationTable.USERNAME} IN (${placeholders(chunk.size)})
-                """.trimIndent(),
-                chunk.toTypedArray()
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val username = cursor.getStringOrEmpty(ConversationTable.USERNAME)
-                    val folderId = ownerByMember[username] ?: continue
-                    val state = states.getValue(folderId)
-                    val unread = cursor.getIntOrZero(ConversationTable.UNREAD_COUNT).coerceAtLeast(0)
-                    if (unread > 0) {
-                        val muted = if (username.endsWith("@chatroom")) {
-                            val index = cursor.getColumnIndex(ContactTable.LV_BUFF)
-                            val lvBuff = if (index >= 0 && !cursor.isNull(index)) cursor.getBlob(index) else null
-                            WeConversationApi.parseChatRoomNotify(lvBuff) == 0
-                        } else {
-                            cursor.getIntOrZero(ContactTable.TYPE) and 512 != 0
-                        }
-                        if (muted) state.mutedUnread += unread else state.normalUnread += unread
-                    }
-
-                    val time = cursor.getLongOrZero(ConversationTable.CONVERSATION_TIME)
-                    if (state.latest == null || time > state.latest!!.conversationTime) {
-                        val nickname = cursor.getStringOrEmpty(ContactTable.NICKNAME)
-                        val remark = cursor.getStringOrEmpty(ContactTable.CON_REMARK)
-                        val displayName = if (username.endsWith("@chatroom")) nickname else remark.ifBlank { nickname }
-                        state.latest = MemberSummaryRow(
-                            digest = prefixWithConversationName(
-                                displayName.takeIf { it.isNotBlank() && it != username },
-                                cursor.getStringOrEmpty(ConversationTable.DIGEST)
-                            ),
-                            digestUser = cursor.getStringOrEmpty(ConversationTable.DIGEST_USER),
-                            isSend = cursor.getIntOrZero(ConversationTable.IS_SEND),
-                            status = cursor.getIntOrZero(ConversationTable.STATUS),
-                            conversationTime = time,
-                            content = cursor.getStringOrEmpty(ConversationTable.CONTENT),
-                            msgType = cursor.getStringOrEmpty(ConversationTable.MSG_TYPE),
-                            chatMode = cursor.getIntOrZero(ConversationTable.CHAT_MODE)
-                        )
-                    }
-                }
-            }
-        }
-
-        val summaries: MutableMap<String, FolderSummary> = states.mapValuesTo(linkedMapOf()) { (folderId, state) ->
-            val latest = state.latest
-            if (latest == null) {
-                FolderSummary(
-                    conversationTime = storedRows[folderId]?.summary?.conversationTime
-                        ?: System.currentTimeMillis()
-                )
-            } else {
-                FolderSummary(
-                    digest = latest.digest,
-                    digestUser = latest.digestUser,
-                    isSend = latest.isSend,
-                    status = latest.status,
-                    conversationTime = latest.conversationTime.takeIf { it > 0L }
-                        ?: storedRows[folderId]?.summary?.conversationTime
-                        ?: System.currentTimeMillis(),
-                    unreadCount = state.normalUnread,
-                    unreadMuteCount = state.mutedUnread,
-                    content = latest.content,
-                    msgType = latest.msgType,
-                    chatMode = latest.chatMode
-                )
-            }
-        }
-        return mergeNestedFolderSummaries(byFolder, summaries, storedRows)
-    }
-
-    /**
-     * 把子归拢的摘要合并进父归拢: 未读数相加, 摘要/时间取子归拢里最新的一条。
-     * 按子归拢优先的顺序处理, 所以多层嵌套也能一次算到底。
-     */
-    private fun mergeNestedFolderSummaries(
-        byFolder: Map<String, List<String>>,
-        summaries: MutableMap<String, FolderSummary>,
-        storedRows: Map<String, StoredFolderRow>,
-    ): Map<String, FolderSummary> {
-        val childIds = byFolder.values.flatten().filter(::isFolderId).toSet()
-        if (childIds.isEmpty()) return summaries
-        // 只刷新部分归拢时, 未参与本次计算的子归拢从自己的会话行里取上次的摘要。
-        val missingChildIds = childIds.filter { it !in summaries && it !in storedRows }
-        val fallbackChildRows = readStoredFolderRows(missingChildIds)
-        val pending = byFolder.keys.toMutableSet()
-        while (pending.isNotEmpty()) {
-            val ready = pending.filter { folderId -> byFolder[folderId].orEmpty().none { it in pending } }
-            // 配置里存在环时永远等不到 ready, 按剩余顺序直接合并, 避免死循环。
-            (ready.ifEmpty { pending.toList() }).forEach { folderId ->
-                byFolder[folderId].orEmpty().filter(::isFolderId).forEach childLoop@{ childId ->
-                    val child = summaries[childId]
-                        ?: storedRows[childId]?.summary
-                        ?: fallbackChildRows[childId]?.summary
-                        ?: return@childLoop
-                    summaries[folderId] = mergeFolderSummary(summaries.getValue(folderId), child)
-                }
-                pending.remove(folderId)
-            }
-        }
-        return summaries
-    }
-
-    private fun mergeFolderSummary(parent: FolderSummary, child: FolderSummary): FolderSummary {
-        val childIsLatest = child.digest.isNotBlank() &&
-                (parent.digest.isBlank() || child.conversationTime > parent.conversationTime)
-        return parent.copy(
-            digest = if (childIsLatest) child.digest else parent.digest,
-            digestUser = if (childIsLatest) child.digestUser else parent.digestUser,
-            isSend = if (childIsLatest) child.isSend else parent.isSend,
-            status = if (childIsLatest) child.status else parent.status,
-            conversationTime = if (childIsLatest) child.conversationTime else parent.conversationTime,
-            unreadCount = parent.unreadCount + child.unreadCount,
-            unreadMuteCount = parent.unreadMuteCount + child.unreadMuteCount,
-            content = if (childIsLatest) child.content else parent.content,
-            msgType = if (childIsLatest) child.msgType else parent.msgType,
-            chatMode = if (childIsLatest) child.chatMode else parent.chatMode,
-        )
-    }
-
-    /**
-     * Prefixes the folder digest with the originating conversation's display name, so the
-     * homepage folder row reads like "群聊名: 最新一条消息" instead of a bare message whose
-     * source is ambiguous once several chats are aggregated. Returns the digest untouched
-     * when it is blank or the name can't be resolved, to avoid a dangling "name: " prefix.
-     */
-    private fun prefixWithConversationName(displayName: String?, digest: String): String {
-        if (digest.isBlank() || displayName.isNullOrBlank()) return digest
-        return "$displayName: $digest"
     }
 
     private fun isFolderSchemaReady(): Boolean {
@@ -2071,40 +1529,6 @@ object ConversationAggregation : ClickableFeature(),
             folderSchemaReady = result
         }
         return result == true
-    }
-
-    private fun tableColumns(table: String): Set<String> {
-        val columns = linkedSetOf<String>()
-        val cursor = WeDatabaseApi.rawQuery("PRAGMA table_info($table)")
-        cursor.use { cursor ->
-            val nameIndex = cursor.getColumnIndex("name")
-            while (cursor.moveToNext()) {
-                columns += cursor.getString(nameIndex)
-            }
-        }
-        return columns
-    }
-
-    private fun rewriteContainerSql(sql: String, folderId: String): String {
-        if (!sql.contains(ConversationTable.NAME, ignoreCase = true) ||
-            !sql.contains(ConversationTable.PARENT_REF, ignoreCase = true)
-        ) {
-            return sql
-        }
-        if (!sql.contains(WeChatFolderPlaceholder.CONVERSATION_BOX) && !sql.contains(WeChatFolderPlaceholder.MESSAGE_FOLD)) {
-            return sql
-        }
-        return sql
-            .replace(WeChatFolderPlaceholder.CONVERSATION_BOX, folderId)
-            .replace(WeChatFolderPlaceholder.MESSAGE_FOLD, folderId)
-    }
-
-    private fun readFolderIdFromIntent(intent: Intent?): String? {
-        if (intent == null) return null
-        return WeChatIntentExtra.ALL
-            .asSequence()
-            .mapNotNull { intent.getStringExtra(it) }
-            .firstOrNull(::isFolderId)
     }
 
     private inline fun <T> withQueryRewriteSuppressed(action: () -> T): T {
@@ -2842,17 +2266,6 @@ object ConversationAggregation : ClickableFeature(),
         )
     }
 
-    /** [folderId] 的祖先归拢 id: 沿着「谁把我放进成员列表」一路往上走。 */
-    private fun folderAncestors(folders: List<ChatFolder>, folderId: String): Set<String> {
-        val result = linkedSetOf<String>()
-        var cursor = folders.firstOrNull { folderId in it.members }?.id
-        while (cursor != null && result.add(cursor)) {
-            val parentId = cursor
-            cursor = folders.firstOrNull { parentId in it.members }?.id
-        }
-        return result
-    }
-
     private fun resolveFolderMembers(folder: ChatFolder): List<String> {
         return when (folder.type) {
             FolderType.MANUAL -> folder.members
@@ -2879,40 +2292,6 @@ object ConversationAggregation : ClickableFeature(),
                 resolved.getOrDefault(emptyList())
             }
         }
-    }
-
-    private fun queryAutoFolderMembers(folder: ChatFolder): List<String> = when (folder.type) {
-        FolderType.PRESET_GROUPS ->
-            queryUsernames("SELECT r.username FROM rcontact r WHERE r.username LIKE '%@chatroom'")
-
-        FolderType.PRESET_OFFICIALS ->
-            queryUsernames("SELECT r.username FROM rcontact r WHERE r.username LIKE 'gh_%'")
-
-        FolderType.SQL -> {
-            val select = folder.selectFields.ifBlank { "r.username" }
-            val where = folder.whereClause.ifBlank { "1=1" }
-            queryUsernames(
-                "SELECT $select FROM rcontact r LEFT JOIN img_flag i ON r.username = i.username " +
-                    "LEFT JOIN rconversation c ON r.username = c.username WHERE $where"
-            )
-        }
-
-        FolderType.MANUAL -> folder.members
-    }
-
-    /** 只读一列用户名的查询: 避免为每一行构造 Map (自定义 SQL 可能命中上万行)。 */
-    private fun queryUsernames(sql: String, vararg args: String): List<String> {
-        val result = ArrayList<String>()
-        val bindArgs: Array<Any>? = if (args.isEmpty()) null else Array(args.size) { args[it] }
-        WeDatabaseApi.rawQuery(sql, bindArgs).use { cursor ->
-            val named = cursor.getColumnIndex("username")
-            val index = if (named >= 0) named else 0
-            while (cursor.moveToNext()) {
-                if (cursor.isNull(index)) continue
-                result += cursor.getString(index)
-            }
-        }
-        return result
     }
 
     private fun getFolderMembers(folder: ChatFolder): List<String> {
@@ -3005,151 +2384,4 @@ object ConversationAggregation : ClickableFeature(),
     private fun folderById(folderId: String): ChatFolder? {
         return loadFolders().firstOrNull { it.id == folderId }
     }
-
-    private fun newFolderId(): String = "$FOLDER_PREFIX${System.currentTimeMillis()}"
-
-    private fun isFolderId(value: String): Boolean = value.startsWith(FOLDER_PREFIX)
-
-
-    private data class StoredFolderRow(
-        val flag: Long,
-        val attrFlag: Int,
-        val summary: FolderSummary
-    )
-
-    private data class MemberSummaryRow(
-        val digest: String,
-        val digestUser: String,
-        val isSend: Int,
-        val status: Int,
-        val conversationTime: Long,
-        val content: String,
-        val msgType: String,
-        val chatMode: Int
-    )
-
-    private class SummaryAccumulator {
-        var latest: MemberSummaryRow? = null
-        var normalUnread: Int = 0
-        var mutedUnread: Int = 0
-    }
-
-    private data class FolderSummary(
-        val digest: String = "",
-        val digestUser: String = "",
-        val isSend: Int = 0,
-        val status: Int = 0,
-        val conversationTime: Long = System.currentTimeMillis(),
-        val unreadCount: Int = 0,
-        val unreadMuteCount: Int = 0,
-        val content: String = "",
-        val msgType: String = "",
-        val chatMode: Int = 0
-    ) {
-        /**
-         * The folder row needs a mute attrflag bit set for the homepage badge to render a
-         * small dot (WeChat w3.b requires unReadCount==0 && unReadMuteCount>0 && attrflag has
-         * a mute bit). We add the bit only when there's muted-but-no-normal unread, and clear
-         * it otherwise so a stale dot never lingers.
-         */
-        val attrFlag: Int
-            get() = if (unreadCount == 0 && unreadMuteCount > 0) ATTR_FLAG_MUTE_BIT else 0
-
-        /** 除时间戳外是否有用户可见的变化; 时间戳只影响排序, 不值得重建整个会话列表。 */
-        fun displayChangedFrom(other: FolderSummary): Boolean =
-            digest != other.digest || digestUser != other.digestUser || isSend != other.isSend ||
-                status != other.status || unreadCount != other.unreadCount ||
-                unreadMuteCount != other.unreadMuteCount || content != other.content ||
-                msgType != other.msgType || chatMode != other.chatMode
-    }
-
-    private object ConversationTable {
-        const val NAME = "rconversation"
-        const val USERNAME = "username"
-        const val PARENT_REF = "parentRef"
-        const val DIGEST = "digest"
-        const val DIGEST_USER = "digestUser"
-        const val IS_SEND = "isSend"
-        const val STATUS = "status"
-        const val CONVERSATION_TIME = "conversationTime"
-        const val FLAG = "flag"
-        const val UNREAD_COUNT = "unReadCount"
-        const val UNREAD_MUTE_COUNT = "unReadMuteCount"
-        const val CONTENT = "content"
-        const val MSG_TYPE = "msgType"
-        const val CHAT_MODE = "chatmode"
-        const val ATTR_FLAG = "attrflag"
-
-        val REQUIRED_COLUMNS = setOf(
-            USERNAME,
-            PARENT_REF,
-            DIGEST,
-            DIGEST_USER,
-            IS_SEND,
-            STATUS,
-            CONVERSATION_TIME,
-            FLAG,
-            UNREAD_COUNT,
-            UNREAD_MUTE_COUNT,
-            CONTENT,
-            MSG_TYPE,
-            CHAT_MODE,
-            ATTR_FLAG
-        )
-    }
-
-    private object ContactTable {
-        const val NAME = "rcontact"
-        const val USERNAME = "username"
-        const val NICKNAME = "nickname"
-        const val CON_REMARK = "conRemark"
-        const val LV_BUFF = "lvbuff"
-        const val TYPE = "type"
-        const val VERIFY_FLAG = "verifyFlag"
-
-        val REQUIRED_COLUMNS = setOf(
-            USERNAME,
-            NICKNAME,
-            TYPE,
-            CON_REMARK,
-            LV_BUFF,
-            VERIFY_FLAG
-        )
-    }
-
-    private object WeChatIntentExtra {
-        const val CONTACT_USER = "Contact_User"
-        const val CONTACT_CHAT_ROOM_ID = "Contact_ChatRoomId"
-        const val ROOM_NAME = "room_name"
-        const val CHAT_USER = "Chat_User"
-
-        val ALL = listOf(
-            CONTACT_USER,
-            CONTACT_CHAT_ROOM_ID,
-            ROOM_NAME,
-            CHAT_USER
-        )
-    }
-
-    private object WeChatFolderPlaceholder {
-        const val CONVERSATION_BOX = "conversationboxservice"
-        const val MESSAGE_FOLD = "message_fold"
-    }
-
-
-    private fun android.database.Cursor.getStringOrEmpty(column: String): String {
-        val index = getColumnIndex(column)
-        return if (index >= 0 && !isNull(index)) getString(index) ?: "" else ""
-    }
-
-    private fun android.database.Cursor.getIntOrZero(column: String): Int {
-        val index = getColumnIndex(column)
-        return if (index >= 0 && !isNull(index)) getInt(index) else 0
-    }
-
-    private fun android.database.Cursor.getLongOrZero(column: String): Long {
-        val index = getColumnIndex(column)
-        return if (index >= 0 && !isNull(index)) getLong(index) else 0L
-    }
-
 }

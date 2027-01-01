@@ -30,11 +30,11 @@ object AntiMomentsDelete : SwitchFeature(), WeDatabaseListenerApi.IUpdateListene
     }
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("SnsInfo"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
     }
 
     private fun handleSnsRecord(values: ContentValues) {

@@ -30,7 +30,7 @@ object MonitorGroupMemberOperations : SwitchFeature(), IResolveDex, WeDatabaseLi
     override val descriptionRes = R.string.feature_monitor_group_member_operations_description
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("chatroom"))
 
         methodHandleSpanClick.hookBefore {
             val url = args[1]!!.reflekt().firstField {
@@ -47,7 +47,7 @@ object MonitorGroupMemberOperations : SwitchFeature(), IResolveDex, WeDatabaseLi
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
     }
 
     private val methodHandleSpanClick by dexMethod()

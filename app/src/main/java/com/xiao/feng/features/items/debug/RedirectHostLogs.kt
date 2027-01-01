@@ -35,6 +35,15 @@ object RedirectHostLogs : ClickableFeature() {
     private const val TAG = "RedirectHostLogs"
     private const val KEY_PREFIX = "redirect_"
 
+    private fun formatXLogLine(level: String, args: Array<Any?>): String? {
+        val tag = args[0] as String
+        val formatString = args[1] as String
+        val formatArgs = args[2] as Array<*>
+        // XLog 格式串与参数偶发不匹配属宿主正常输入, 跳过该行即可, 不抛出到 hook 回调外层。
+        val formatted = runCatching { formatString.format(*formatArgs) }.getOrNull() ?: return null
+        return "[$level] [$tag] $formatted"
+    }
+
     override fun onEnable() {
         Log::class.reflekt().apply {
             if (getBoolOrFalse("${KEY_PREFIX}v"))
@@ -43,12 +52,8 @@ object RedirectHostLogs : ClickableFeature() {
                     parameterCount = 3
                     modifiers(Modifiers.STATIC)
                 }.hookBefore {
-                    runCatching {
-                        val tag = args[0] as String
-                        var formatString = args[1] as String
-                        formatString = formatString.format(*(args[2] as Array<*>))
-                        WeLogger.v(TAG, "[V] [$tag] $formatString")
-                    }
+                    val line = formatXLogLine("V", args) ?: return@hookBefore
+                    WeLogger.v(TAG, line)
                 }
 
             if (getBoolOrFalse("${KEY_PREFIX}d"))
@@ -57,12 +62,8 @@ object RedirectHostLogs : ClickableFeature() {
                     parameterCount = 3
                     modifiers(Modifiers.STATIC)
                 }.hookBefore {
-                    runCatching {
-                        val tag = args[0] as String
-                        var formatString = args[1] as String
-                        formatString = formatString.format(*(args[2] as Array<*>))
-                        WeLogger.d(TAG, "[D] [$tag] $formatString")
-                    }
+                    val line = formatXLogLine("D", args) ?: return@hookBefore
+                    WeLogger.d(TAG, line)
                 }
 
             if (getBoolOrFalse("${KEY_PREFIX}i"))
@@ -71,12 +72,8 @@ object RedirectHostLogs : ClickableFeature() {
                     parameterCount = 3
                     modifiers(Modifiers.STATIC)
                 }.hookBefore {
-                    runCatching {
-                        val tag = args[0] as String
-                        var formatString = args[1] as String
-                        formatString = formatString.format(*(args[2] as Array<*>))
-                        WeLogger.i(TAG, "[I] [$tag] $formatString")
-                    }
+                    val line = formatXLogLine("I", args) ?: return@hookBefore
+                    WeLogger.i(TAG, line)
                 }
 
             if (getBoolOrFalse("${KEY_PREFIX}w"))
@@ -85,12 +82,8 @@ object RedirectHostLogs : ClickableFeature() {
                     parameterCount = 3
                     modifiers(Modifiers.STATIC)
                 }.hookBefore {
-                    runCatching {
-                        val tag = args[0] as String
-                        var formatString = args[1] as String
-                        formatString = formatString.format(*(args[2] as Array<*>))
-                        WeLogger.w(TAG, "[W] [$tag] $formatString")
-                    }
+                    val line = formatXLogLine("W", args) ?: return@hookBefore
+                    WeLogger.w(TAG, line)
                 }
 
             if (getBoolOrFalse("${KEY_PREFIX}e"))
@@ -99,12 +92,8 @@ object RedirectHostLogs : ClickableFeature() {
                     parameterCount = 3
                     modifiers(Modifiers.STATIC)
                 }.hookBefore {
-                    runCatching {
-                        val tag = args[0] as String
-                        var formatString = args[1] as String
-                        formatString = formatString.format(*(args[2] as Array<*>))
-                        WeLogger.e(TAG, "[E] [$tag] $formatString")
-                    }
+                    val line = formatXLogLine("E", args) ?: return@hookBefore
+                    WeLogger.e(TAG, line)
                 }
         }
     }

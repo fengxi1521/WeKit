@@ -298,7 +298,7 @@ object HideContacts : ClickableFeature(), IResolveDex, WeChatInputBarApi.IInputB
 
         // --- moments feed ---
 
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addQueryListener(this)
 
         // --- notification ---
         //
@@ -326,7 +326,7 @@ object HideContacts : ClickableFeature(), IResolveDex, WeChatInputBarApi.IInputB
         chattingUi?.clear()
         chattingUi = null
         WeChatInputBarApi.removeListener(this)
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeQueryListener(this)
         temporarilyShown = false
         WeConversationApi.reloadConversations()
     }

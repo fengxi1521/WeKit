@@ -66,12 +66,12 @@ object FakeMomentsLikes : SwitchFeature(), WeMomentsContextMenuApi.IMenuItemsPro
         snsUserProtobufClassWxIdField = snsUserProtobufClass.reflekt().firstField { type = String::class }.self
         parseFromMethod = SnsObject::class.reflekt().firstMethod { name = "parseFrom"; superclass() }.self
         WeMomentsContextMenuApi.addProvider(this)
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("SnsInfo"))
     }
 
     override fun onDisable() {
         WeMomentsContextMenuApi.removeProvider(this)
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
     }
 
     override fun getMenuItems(): List<WeMomentsContextMenuApi.MenuItem> {

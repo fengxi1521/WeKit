@@ -81,13 +81,15 @@ object AutoCollectNewFriends : ClickableFeature(), WeDatabaseListenerApi.IInsert
     override fun onEnable() {
         val currentScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         scope = currentScope
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("rcontact"))
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("rcontact"))
         // 先把现有好友记为已知, 否则登录同步的 rcontact 写入会被当成新好友。
         currentScope.launch { ensureBaseline() }
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         scope?.cancel()
         scope = null
     }

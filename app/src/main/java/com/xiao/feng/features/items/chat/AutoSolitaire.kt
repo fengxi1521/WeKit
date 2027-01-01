@@ -24,6 +24,7 @@ import com.xiao.feng.features.api.core.WeMessageApi
 import com.xiao.feng.features.core.ClickableFeature
 import com.xiao.feng.features.core.FeatureCategoryIds
 import com.xiao.feng.features.items.chat.ai.AtReply
+import com.xiao.feng.features.items.chat.ai.BoundedDedupSet
 import com.xiao.feng.ui.content.AlertDialogContent
 import com.xiao.feng.ui.content.Button
 import com.xiao.feng.ui.content.m3.BaseItemContainer
@@ -41,7 +42,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.LinkedHashMap
 
 /**
  * 群里出现微信自带接龙 (appmsg type 53 + `<solitaire_info>`) 时, 自动把自己的群昵称接到名单末尾。
@@ -71,19 +71,19 @@ object AutoSolitaire : ClickableFeature(), WeDatabaseListenerApi.IInsertListener
     var replyDelaySeconds: Int by prefOption(KEY_DELAY, 3)
 
     private var scope = newScope()
-    private val handled = LinkedHashMap<String, Unit>(MAX_HANDLED_KEYS, 0.75f, true)
+    private val handled = BoundedDedupSet<String>(MAX_HANDLED_KEYS)
 
     private fun enabled(): Boolean = KvStore.getBoolOrDef(technicalId, defaultEnabled)
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         scope.cancel()
         scope = newScope()
-        synchronized(handled) { handled.clear() }
+        handled.clear()
     }
 
     override fun onClick(context: ComponentActivity) {
@@ -214,17 +214,7 @@ object AutoSolitaire : ClickableFeature(), WeDatabaseListenerApi.IInsertListener
         return unescaped.takeIf { it.contains("<content>") }
     }
 
-    private fun markHandled(key: String): Boolean = synchronized(handled) {
-        if (handled.containsKey(key)) return@synchronized false
-        if (handled.size >= MAX_HANDLED_KEYS) {
-            handled.entries.iterator().run {
-                next()
-                remove()
-            }
-        }
-        handled[key] = Unit
-        true
-    }
+    private fun markHandled(key: String): Boolean = handled.add(key)
 
     private fun escapeXml(text: String): String = text
         .replace("&", "&amp;")

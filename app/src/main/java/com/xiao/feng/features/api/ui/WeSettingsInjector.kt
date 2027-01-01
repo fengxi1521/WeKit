@@ -58,39 +58,6 @@ object WeSettingsInjector : ApiFeature(), IResolveDex, WeChatInputBarApi.IInputB
     private val methodSettingGroupAccountInfoReturns1 by dexMethod()
     private val methodSettingGroupPersonalInfoGetGroupNameResId by dexMethod()
     private val methodResourceHelperGetStringById by dexMethod()
-//    private val methodPluginHelperLaunchIntent by dexMethod(allowFailure = true) {
-//        matcher {
-//            usingEqStrings("MicroMsg.PluginHelper", "start activity, need try load plugin[%B], entry:%s", "start activity error, context is null")
-//        }
-//    }
-//    // FIXME: using multipleIndex here, might find the wrong class
-//    private val classIntentAction by dexClass(allowFailure = true, allowMultiple = true, multipleIndex = 1) {
-//        searchPackages("com.tencent.mm.plugin.setting.ui.setting_new.uic")
-//        matcher {
-//            addMethod {
-//                name = "<init>"
-//                usingEqStrings("activity")
-//            }
-//
-//            addMethod {
-//                name = "onCreate"
-//            }
-//
-//            addMethod {
-//                name = "onDestroy"
-//            }
-//
-//            addMethod {
-//                name = "onResume"
-//            }
-//
-//            superClass {
-//                superClass {
-//                    className = "com.tencent.mm.ui.component.UIComponent"
-//                }
-//            }
-//        }
-//    }
 
     private const val TAG = "WeSettingsInjector"
 

@@ -67,3 +67,6 @@ docs/superpowers/
 
 # Extension-pack build outputs (./x extensions pack/lock)
 dist/
+
+# Local reference checkouts (never commit third-party reference trees)
+/.ref-duck/

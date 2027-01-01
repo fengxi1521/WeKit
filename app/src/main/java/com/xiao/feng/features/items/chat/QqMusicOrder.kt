@@ -135,8 +135,8 @@ object QqMusicOrder : ClickableFeature(), WeDatabaseListenerApi.IInsertListener 
     }
 
     override fun onEnable() {
-        WeDatabaseListenerApi.removeListener(this)
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("message"))
 
         // 输入栏开关指令只属于有 UI 的主进程。
         if (!TargetProcesses.isInMain) return
@@ -188,7 +188,7 @@ object QqMusicOrder : ClickableFeature(), WeDatabaseListenerApi.IInsertListener 
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
         WeChatInputBarMenuApi.removeProvider(inputBarProvider)
         processed.clear()
     }

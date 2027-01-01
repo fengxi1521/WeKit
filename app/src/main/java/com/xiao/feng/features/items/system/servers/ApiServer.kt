@@ -1380,11 +1380,11 @@ object ApiServer : ClickableFeature() {
                 deferred.complete(values)
             }
 
-            WeDatabaseListenerApi.addListener(listener)
+            WeDatabaseListenerApi.addInsertListener(listener, setOf("message"))
             val values = try {
                 withTimeoutOrNull(timeoutMs.milliseconds) { deferred.await() }
             } finally {
-                WeDatabaseListenerApi.removeListener(listener)
+                WeDatabaseListenerApi.removeInsertListener(listener)
             } ?: return@addTool textRes("No new message arrived within ${timeoutMs}ms")
 
             val talker = values.getAsString("talker") ?: ""

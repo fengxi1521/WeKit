@@ -143,11 +143,13 @@ object FeatureGroupAutoManager : ClickableFeature(),
 
     override fun onEnable() {
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addInsertListener(this, setOf("rcontact"))
+        WeDatabaseListenerApi.addUpdateListener(this, setOf("chatroom"))
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeInsertListener(this)
+        WeDatabaseListenerApi.removeUpdateListener(this)
         scope?.cancel()
         scope = null
     }

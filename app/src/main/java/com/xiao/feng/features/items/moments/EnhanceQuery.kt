@@ -16,11 +16,11 @@ object EnhanceQuery : SwitchFeature(), WeDatabaseListenerApi.IQueryListener {
     private const val TAG = "EnhanceQuery"
 
     override fun onEnable() {
-        WeDatabaseListenerApi.addListener(this)
+        WeDatabaseListenerApi.addQueryListener(this)
     }
 
     override fun onDisable() {
-        WeDatabaseListenerApi.removeListener(this)
+        WeDatabaseListenerApi.removeQueryListener(this)
     }
 
     override fun onQuery(sql: String): String? {

@@ -125,7 +125,10 @@ object HomeSidePanel : SwitchFeature(), IResolveDex {
     private val pendingEdgeToEdgeAttachListeners =
         WeakHashMap<View, View.OnAttachStateChangeListener>()
     private val dispatchTouchEventMethod by lazy {
-        CustomViewPager::class.java.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
+        CustomViewPager::class.java.reflekt().firstMethod {
+            name = "dispatchTouchEvent"
+            parameters(MotionEvent::class)
+        }.self.apply { isAccessible = true }
     }
 
     override fun onEnable() {

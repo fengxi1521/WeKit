@@ -2,7 +2,56 @@
 
 > 基线：提交 `071dde8`（`perf: 冷启动开关偏好批量读取, 归拢刷新丢弃非成员会话, 移除未使用的 miuix-shader 依赖`）
 > 规模：`app/src/main` 下 820 个 Kotlin 文件，约 19.35 万行；另有 Rust 组件 `xfeng-native`（约 4.3k 行）、`xfeng-zygisk/native`（约 4.4k 行）与 `xtask`。
-> 本文只做审计与方案，不包含业务代码改动。文中所列问题均已对照源码核实，并已剔除“看似可疑但实现已正确处理”的误报。
+> 本文前半部分为执行前的审计与方案快照；下方「执行结果与验收记录」记录已落地的代码改动、行为变化与明确不做项（均保留在工作区，未执行 `git commit`/`push`）。
+
+---
+
+## 〇、执行结果与验收记录（已实施）
+
+> 所有改动均在工作区未提交；未触碰 `.uploads/`、`local.properties` 等敏感/本地文件。下文各小节中的“当前未初始化/待拍板”描述均为动手前快照。
+
+### 1. 批次完成对照表
+
+| 原批次 / 项 | 状态 | 落地结果摘要 |
+|---|---|---|
+| 第 1 批：P0-A | ✅ 完成 | 删除 `.ref-duck/`（3445 个跟踪文件、43MB）并加 `/.ref-duck/` 入 `.gitignore`；删除零引用的 `icons/xfeng.png`（1.4MB）与 `icons/xfeng-modified.svg`（1.9MB，已确认 CI/workflow/README/脚本零引用）；清理 `SuperConversationPinning`、`WeConversationApi`、`WeSettingsInjector` 的整段注释死代码；修正 `KvStore.kt` 过时注释；`AtReply` 不可达 `ReplyTrigger.AT` 分支随回复协调器重构消除。同步修正 `docs/getting-started.md` 版本表为国内版 8.0.78(3180)。 |
+| 第 2 批：P0-B | ✅ 完成（logcat 策略有取舍） | `WeLogger` 在 `recordFileLog` 入口先过 `shouldPersistToFile(level)`，策略拒绝时不分配 `WriteTask.Record`/`LocalDateTime`；`logWriteDisabledMarker` 的 `File` 路径缓存（不再每秒 `createDirsSafe`）；`enqueue` 不再重复查策略。**logcat 保持原样输出**（文案明确写了“普通信息仍输出到 logcat 仅不落盘”，避免改坏用户对开关的预期）。`WeDatabaseListenerApi` 的 appmsg 日志改为仅 `Preferences.verboseLog` 时打 `WeLogger.d` 且去掉 `talker` wxid；`quote insert seen` / `quote ignored` / `quote msg ... title=...` 三处日志删除。 |
+| 第 3 批：P0-C + P0-D | ✅ 完成 | 见下方第 2 节「行为变化汇总」与第 3 节「关键实现说明」。 |
+| 第 4 批：P1-A + P2-C | ✅ 完成 | `AutoCommentMoments` 主键/状态/防抖落盘/锁边界/重试重构；`MomentActionRateLimiter` 三者共享。详见第 2、3 节。 |
+| 第 5 批：P1-B | ✅ 主体完成（两处按保守范围收窄） | insert/update/delete 按表分桶 + 全部 32 个调用点迁移为类型化接口（脚本交叉核对订阅表与回调内表字面量/常量一致）。按原方案 P1-B 末尾保守决策：**query 不做表过滤**（仅保留链式顺序与单监听器异常隔离）；`MessageInsertEvent` 不改 `IInsertListener` 全局接口签名，不可变字段快照在 `ReplyInsertCoordinator.MessageInsertSnapshot` 内一次解析复用。 |
+| 第 6 批：P1-C | ✅ 完成（第 3 小项前提证伪后改法） | `ReplyDelivery`（QUOTE/NAME 延迟+wakelock+概率发送）与 `BoundedDedupSet`（FIFO）抽出；`BaseFeature.migrateLegacyPreferences()` 下沉 `FeaturesLoader` 迁移硬编码。**`ConsecutiveMessageTracker` 不做**，见第 4 节非目标清单。 |
+| 第 7 批：P2-A / P2-B / P2-D | ✅ 完成（`WeMomentsApi`/`FloatingChatHeader` 整文件拆分不做） | `ConversationGrouping.migrateTabStyle` 收 private 走迁移钩子；`ConversationGrouping` 未读监听只订阅 `rcontact`；`ConversationAggregation` 3155→2387 行并拆出 5 个 `ConversationAggregation*.kt`（SQL/Intent/Members/Store/Summary），全部 `dexMethod` 委托、`technicalId`、SQL 字面量、`rewriteContainerSql` 逻辑与 `suppressQueryRewrite` 原样保留，无 `internal`；`ReorderDraftState` 抽给贴纸/语音面板共用；`Themes` 去 `versionCode < 2980`（改 `BaseSettingPrefUI` 的 `toClassOrNull()` 结构检查）；`HomeSidePanel` 与 `WeMomentsApi` 两处业务反射改 `reflekt`；`RedirectHostLogs` 把 `runCatching` 缩小到只包住 `String.format`（格式串异常静默跳过，不刷 `executeHookAction` 报错）。 |
+
+### 2. 用户可感知的行为变化（真机验收重点）
+
+1. **入库严格单次分发，与「钩子收敛」开关无关**：原先关闭防护检测时，经 `compat.SQLiteDatabase` 转发的插入会回调两次监听器；现在 insert/update/delete 都只回调一次。因此依赖“重复回调碰巧触发第二次”的怪癖不再存在，各功能原有的幂等去重继续保留作兜底。
+2. **「钩子收敛」开关彻底移除**：设置 UI 行、`ProtectionGuard` 首次开启播种写入、`Preferences.protectionHookConvergence` 及三语字符串均已删除（数据库里旧的 `protection_hook_convergence` 键无害残留、不再读取）。
+3. **logcat 默认更干净、不含正文/wxid**：`MessageInsert` 的 talker 字段与引用回复的 `quote msg`（含多个 wxid + 标题片段）、未开启开关时的 `quote insert seen` 日志不再出现；`verboseLog`（详细日志）开启时才打精简的 appmsg insert 摘要与 DB 参数/堆栈。标准级别 logcat 输出本身未关。
+4. **关闭「艾特回复」不再误伤「引用/昵称回复」**：原实现三者共用 `AtReply.scope` 与 `AtReply.dedupKeys`，`AtReply.onDisable` 会取消并清空在途引用/昵称回复任务。现在协调器按 `ReplyTrigger` 集合引用计数管理监听，只有最后一个持有者释放才注销底层监听并取消协调器作用域；AT 自己的批次队列独立取消。
+5. **朋友圈自动评论**：
+   - 瞬时失败允许冷却补评，但**只允许帖子发布 ≤ 30 分钟**（`MAX_RETRY_AGE_MS`）内重试（冷却 `RETRY_INTERVAL_MS` = 30s），超过 30 分钟直接记为已处理，防止断网恢复后把几天前的帖子批量翻出来补评。
+   - 区分失败类型：AI 没出文本、或 `!sent && error == null`（`WeMomentsApi.comment` 前置校验拒绝，未进宿主发送方法）且复查 `hasOwnComment` 确认没发出时，回滚预记账并进入冷却；`!sent && error != null`（宿主发送过程抛异常，可能已发出）保守保留已处理标记与 AI 文本，绝不冒险重发。
+   - 去重权威仍是微信 `SnsComment` 表的 `hasOwnComment(snsId)`；内存 `handled` 上限 5000（按时间淘汰最旧，不再与磁盘旧集合无限并集膨胀），AI 记录上限 200（整条 `AiCommentRecord` 淘汰，不再产生孤儿 map 键）。落盘改为 2s 防抖合并写一行 JSON（新 key `moments_auto_comment_records_v1`），首次启动自动迁移旧 6 个 key；正常 `onDisable`/`clearAiCaches` 会同步 flush。进程被瞬间强杀最多丢最后 ≤2s 未落盘的内存记录，由 `hasOwnComment` 兜底防重。
+   - 慢 AI 生成在限速锁外执行（受 `inFlight` 原子占位保护，同帖跨入口只跑一份）；`AutoLike`/`AutoRepost`/`AutoComment` 共用 `MomentActionRateLimiter`，仅在 `result.sent == true` 时推进 `lastActionSentAt`，Repost 的已转发记账仍在锁释放前完成。
+
+### 3. 底层去重为什么用「ThreadLocal 重入深度」而不是时间窗/哈希
+
+`WeDatabaseListenerApi` 同时挂 `database.SQLiteDatabase` 与 `compat.SQLiteDatabase` 的同名方法：
+- `hookBefore` 递增 `ThreadLocal` 深度，`hookAfter` 递减（外层框架 `executeHookAction` 已用 `runCatching` 兜住回调体异常，桥接层保证已执行 before 的回调都会执行 after）。
+- **insert 在最外层 `hookAfter`（深度归零）分发**：保持原实现的“行已落库后再回调”语义，监听器里查库能读到刚插入的行。
+- **update / delete 在最外层 `hookBefore`（深度为 1）分发**：保持原实现的写前回调时机（监听器修改 `ContentValues` 仍然对本次 SQL 生效）。
+- 不依赖 `identityHashCode`、时间窗或全局单槽变量：多线程写库互不干扰，同一线程连续复用同一个 `ContentValues` 实例也不会误吞第二次真实操作；直接调 `database`（无 compat 包装）时深度同样 `0→1→0` 只分发一次。
+
+### 4. 明确不做的项及源码证据（非漏做）
+
+1. **全量 Rust 重写**：见原「四、明确不建议做的事」第 1 条，95% 以上是 ART hook/反射/Compose UI，强行 Rust 化只增加 JNI 维护成本。
+2. **`ConsecutiveMessageTracker`（清单 P1-C 第 3 项）——审计前提证伪**：
+   - 逐个读源码核实：`RepeatMessages.kt`（121 行）是无状态的菜单手动转发/发送辅助类；`FollowRepeat.kt` 只按 `群ID|群友wxid` 指定名单跟发，没有连续消息队列；`AutoSolitaire.kt` 只匹配接龙 appmsg XML 并延迟跟接，只有 `handled` 去重集；**只有 `AutoRepeat.kt` 有 `ConversationState(lastToken, lastSender, count, ...)` 一套连续计数**。四套状态机并不存在，硬抽只会制造空壳接口。
+   - 已做真正重复的部分：三处手写的 `LinkedHashSet`/`LinkedHashMap` 去重池统一换成线程安全 FIFO 的 `BoundedDedupSet`（顺带修掉 `AutoSolitaire` 里 `accessOrder=true` 但 `containsKey` 不刷新访问序的语义混乱）。
+3. **`WeMomentsApi` 门面整体拆成多文件转发、`FloatingChatHeader` 拆成 3~4 个文件（清单 P2-B）——纯搬行数、无干净边界**：
+   - `WeMomentsApi` 是 3000+ 行单例门面，内部方法/私有工具大量交叉直调；机械切成几个实现文件再把几百个方法改成纯转发，对运行时零收益，却给日常功能开发带来大面积合并冲突，且与「提取后应内聚职责」的拆分目标不符。已完成其中真正有价值的规范治理（`:1756` 裸 `getDeclaredMethod` 改 `reflekt`）。
+   - `FloatingChatHeader`（3411 行）状态与 Compose 生命周期/手势悬浮窗深度耦合，没有能独立成 `State` holder 的纯状态块，强拆只是到处传 lambda/引用。未做，避免无收益的行为风险。
+4. **31 处 loader / AOSP / 工具封装层裸反射、真机 hook 与 Compose UI 桌面单测**：严格按 `AGENTS.md` 测试与反射规则保留不动。`app/src/main` 新增/修改代码零 `internal`、零 `Path.of`/`Files.writeString`、零把 delegate 移出功能类。
 
 ---
 
